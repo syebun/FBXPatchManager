@@ -15,6 +15,8 @@ namespace Syebun.FbxPatchManager.Core.Manifest
         [JsonProperty("version")] public string Version;
         [JsonProperty("author")] public string Author;
         [JsonProperty("url")] public string Url;
+        /// <summary>WebのREADME（http/https）。同梱のREADME.mdと併用できる。開けないURLは無視する（WebLink）。</summary>
+        [JsonProperty("readmeUrl")] public string ReadmeUrl;
         [JsonProperty("minToolVersion")] public string MinToolVersion;
         [JsonProperty("releaseNotes")] public string ReleaseNotes;
         [JsonProperty("requiredProducts")] public List<RequiredProduct> RequiredProducts = new List<RequiredProduct>();

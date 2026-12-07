@@ -124,7 +124,7 @@
   "report.blendShapeOrder": "{0}: ブレンドシェイプの並びが {1}番目から変わりました（{2}個 → {3}個）",
   "report.blueprintCleared": "{0}: Blueprint ID（{1}）を空にしました",
   "report.eyelidFixed": "瞼のブレンドシェイプ番号を付け直しました: {0}",
-  "report.eyelidMissing": "瞼の設定 {0}番の「{1}」が出力のメッシュにありません",
+  "report.eyelidMissing": "瞼の設定 {0}番の「{1}」が出力のメッシュにないため、未設定にしました。瞼の設定を確認してください",
   "report.visemeMissing": "リップシンクのブレンドシェイプが出力のメッシュにありません: {0}",
   "settings.section.prefab": "Prefab生成",
   "settings.clearBlueprintId": "VRChatのBlueprint IDを空にする",
@@ -167,6 +167,9 @@
   "creator.defaultMode": "既定の出力モード",
   "creator.defaultOutputFolder": "別ファイル出力の既定フォルダ",
   "creator.readme": "README（同梱）",
+  "creator.readmeUrl": "README（URL）",
+  "creator.readmeUrlInvalid": "READMEのURLは http:// か https:// で始まるURLにしてください。このままではビルドできません。",
+  "creator.readmeUrlOpen": "URLを開いて確かめる",
   "creator.requiredProducts": "元商品",
   "creator.targetType": "種別",
   "creator.texture": "テクスチャ",
@@ -273,5 +276,9 @@
   "manager.error": "検出できませんでした",
   "manager.hasOlder": "（古い版あり）",
   "creator.typeMismatch": "出力の設定の種別（{0}）に合わないため、指定できません。\n{1}",
-  "creator.typeMismatchExisting": "出力の設定の種別（{0}）に合わないファイルです。種別に合うファイルを指定し直してください。"
+  "creator.typeMismatchExisting": "出力の設定の種別（{0}）に合わないファイルです。種別に合うファイルを指定し直してください。",
+  "report.missingScripts": "元Prefabに、見つからないスクリプト（Missing Script）があります: {0}\nUnityは見つからないスクリプトを含むPrefabを保存できないため、生成しませんでした。元Prefabが使っているパッケージ（Modular Avatarなど）をこのプロジェクトに入れてから、生成し直してください。",
+  "build.invalidReadmeUrl": "READMEのURLが http / https のURLではありません: {0}",
+  "manager.readmeWeb": "README（Web）",
+  "manager.readmeUrl": "README: {0}"
 }

@@ -41,6 +41,16 @@ namespace Syebun.FbxPatchManager.Importing
                     PatchManagerWindow.Open(AssetDatabase.GetAssetPath(asset));
             }
 
+            var readmeUrl = PatchReadme.Url(asset);
+            if (readmeUrl != null)
+            {
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField(L.Tr("manager.readmeWeb"), EditorStyles.boldLabel);
+                if (GUILayout.Button(FpmGui.Wrap(readmeUrl, FpmGui.WrappedLink, FpmGui.AvailableWidth()), FpmGui.WrappedLink))
+                    PatchReadme.OpenUrl(asset);
+                EditorGUIUtility.AddCursorRect(GUILayoutUtility.GetLastRect(), MouseCursor.Link);
+            }
+
             if (!string.IsNullOrEmpty(asset.Readme))
             {
                 EditorGUILayout.Space();

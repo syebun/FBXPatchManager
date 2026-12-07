@@ -162,6 +162,8 @@ namespace Syebun.FbxPatchManager.UI
             try
             {
                 ResultWindow.Show(_model.Generate());
+                // 適用記録に生成物を加えたときは、パッチ管理ウィンドウの表示も最新にする。
+                PatchManagerWindow.RefreshOpenWindows();
             }
             catch (FpmException e)
             {

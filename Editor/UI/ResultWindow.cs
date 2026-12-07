@@ -47,6 +47,15 @@ namespace Syebun.FbxPatchManager.UI
         Vector2 _scroll;
         readonly Dictionary<int, bool> _open = new Dictionary<int, bool>();
 
+        void OnEnable()
+        {
+            // 結果の中身はスクリプトの再読み込みで消える。中身のないまま残らないよう、そのときは閉じる。
+            EditorApplication.delayCall += () =>
+            {
+                if (this != null && _content == null) Close();
+            };
+        }
+
         public static void Show(ResultContent content)
         {
             var w = GetWindow<ResultWindow>(true, L.Tr("result.windowTitle"), true);

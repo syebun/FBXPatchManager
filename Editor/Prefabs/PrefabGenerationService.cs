@@ -107,6 +107,15 @@ namespace Syebun.FbxPatchManager.Prefabs
                 {
                     var strategy = StrategyFor(source, request.OriginalAssetPath)
                                    ?? throw new FpmException(FpmErrorCode.E07ManifestInvalid, "not related to the original: " + source);
+                    // Unityは、見つからないスクリプトを含むPrefabを保存できない。保存の段階で分かりにくく失敗する前に、
+                    // どのオブジェクトか、何をすればよいかを知らせる。
+                    var missing = ObjectsWithMissingScripts(source);
+                    if (missing.Count > 0)
+                    {
+                        report.Error = Localization.L.Tr("report.missingScripts", string.Join(", ", missing));
+                        FpmLog.Error($"prefab generation skipped (missing scripts): {source}: {string.Join(", ", missing)}");
+                        continue;
+                    }
                     var context = new PrefabGenerationContext(request, source)
                     {
                         Kind = strategy.Kind,
@@ -126,6 +135,19 @@ namespace Syebun.FbxPatchManager.Prefabs
             }
             AssetDatabase.SaveAssets();
             return reports;
+        }
+
+        /// <summary>見つからないスクリプト（Missing Script）を持つオブジェクトの名前。入れ子のPrefabの中も調べる。</summary>
+        public static List<string> ObjectsWithMissingScripts(string prefabPath)
+        {
+            var result = new List<string>();
+            var root = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (root == null) return result;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) > 0 && !result.Contains(t.name)) result.Add(t.name);
+            }
+            return result;
         }
 
         /// <summary>生成先のパス。同名の生成物があれば、上書きしてよいもの以外は別名にする。</summary>

@@ -4,6 +4,7 @@ using System.Linq;
 using Syebun.FbxPatchManager.Core;
 using Syebun.FbxPatchManager.Core.Manifest;
 using Syebun.FbxPatchManager.Core.State;
+using Syebun.FbxPatchManager.Importing;
 using Syebun.FbxPatchManager.Localization;
 using Syebun.FbxPatchManager.Prefabs;
 using Syebun.FbxPatchManager.Services;
@@ -32,6 +33,8 @@ namespace Syebun.FbxPatchManager.UI
         public string PatchPath => patchPath;
 
         Button _readme;
+        Button _readmeWeb;
+        Label _readmeUrl;
 
         Label _title;
         Label _subtitle;
@@ -91,11 +94,18 @@ namespace Syebun.FbxPatchManager.UI
             _title.style.flexShrink = 1;
             _title.style.whiteSpace = WhiteSpace.Normal;
             titleRow.Add(_title);
-            _readme = new Button(() => { if (_model?.Asset != null) PatchReadme.Open(_model.Asset); }) { text = "README" };
+            _readme = new Button(() => { if (_model?.Asset != null) PatchReadme.OpenFile(_model.Asset); }) { text = "README" };
             titleRow.Add(Fixed(_readme));
+            // WebのREADME。同梱のREADMEと両方あれば両方のボタンを出す。
+            _readmeWeb = new Button(() => { if (_model?.Asset != null) PatchReadme.OpenUrl(_model.Asset); }) { text = L.Tr("manager.readmeWeb") };
+            titleRow.Add(Fixed(_readmeWeb));
             titleRow.Add(Fixed(new Button(() => { if (_model?.Asset != null) EditorGUIUtility.PingObject(_model.Asset); }) { text = L.Tr("manager.ping") }));
             body.Add(titleRow);
             body.Add(_subtitle);
+            // 飛び先が分かるよう、WebのREADMEのURLを表示する（クリックでも開く）。
+            _readmeUrl = new Label { style = { whiteSpace = WhiteSpace.Normal, marginTop = -4, marginBottom = 6, color = new Color(0.35f, 0.6f, 1f) } };
+            _readmeUrl.RegisterCallback<ClickEvent>(_ => { if (_model?.Asset != null) PatchReadme.OpenUrl(_model.Asset); });
+            body.Add(_readmeUrl);
 
             // 1. 検出結果
             body.Add(Section(L.Tr("wizard.section.detect")));
@@ -247,17 +257,31 @@ namespace Syebun.FbxPatchManager.UI
             _stateBox.text = L.Tr("manager.selectPatchHint");
             _stateBox.messageType = HelpBoxMessageType.Info;
             _sourceLabel.text = "";
-            _readme.SetEnabled(false);
+            ShowReadme(null);
             _apply.SetEnabled(false);
             _revert.SetEnabled(false);
             _prefabSection.style.display = DisplayStyle.None;
             HideResult();
         }
 
+        /// <summary>同梱のREADMEとWebのREADMEのボタンを、あるものだけ出す。どちらもなければ同梱のボタンを押せない状態で出す。</summary>
+        void ShowReadme(FbxPatchAsset asset)
+        {
+            var hasFile = PatchReadme.HasFile(asset);
+            var url = PatchReadme.Url(asset);
+            _readme.style.display = hasFile || url == null ? DisplayStyle.Flex : DisplayStyle.None;
+            _readme.SetEnabled(hasFile);
+            _readmeWeb.style.display = url != null ? DisplayStyle.Flex : DisplayStyle.None;
+            _readmeWeb.tooltip = url ?? "";
+            _readmeUrl.style.display = url != null ? DisplayStyle.Flex : DisplayStyle.None;
+            _readmeUrl.text = url != null ? L.Tr("manager.readmeUrl", url) : "";
+            _readmeUrl.tooltip = url ?? "";
+        }
+
         void RefreshView()
         {
             if (_model == null) return;
-            _readme.SetEnabled(_model.Asset != null && PatchReadme.Has(_model.Asset));
+            ShowReadme(_model.Asset);
             var manifest = _model.Manifest;
             if (manifest == null)
             {
@@ -411,6 +435,7 @@ namespace Syebun.FbxPatchManager.UI
 
         void OnPrefabsOnly()
         {
+            _model?.RefreshRecord();
             if (_model == null || !_model.CanGeneratePrefabsOnly) return;
             if (!_model.PrefabCandidates.Any(c => c.Selected))
             {
@@ -435,6 +460,8 @@ namespace Syebun.FbxPatchManager.UI
 
         void OnRevert()
         {
+            // 最新の記録で確認・削除する（ほかの画面で生成したPrefabも一緒に消すため）。
+            _model?.RefreshRecord();
             var record = _model?.Record;
             if (record == null) return;
             if (!ConfirmRevert(record)) return;

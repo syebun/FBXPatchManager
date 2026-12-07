@@ -69,6 +69,17 @@ namespace Syebun.FbxPatchManager.UI
             w.Select(patchAssetPath, manualSourcePath);
         }
 
+        /// <summary>開いているパッチ管理ウィンドウを、最新の状態に作り直す（Prefab生成など、ほかの画面で記録が変わったとき）。</summary>
+        public static void RefreshOpenWindows()
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<PatchManagerWindow>())
+            {
+                if (!w._loaded) continue;
+                w.RefreshList();
+                w._panel?.Reload();
+            }
+        }
+
         static PatchManagerWindow ShowWindow()
         {
             var w = GetWindow<PatchManagerWindow>();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -264,11 +265,14 @@ namespace Syebun.FbxPatchManager.Applying
             }
             else
             {
-                if (AssetDatabase.LoadMainAssetAtPath(record.OutputPath) != null)
-                    AssetDatabase.DeleteAsset(record.OutputPath);
-                foreach (var prefab in record.GeneratedPrefabPaths)
-                    if (AssetDatabase.LoadMainAssetAtPath(prefab) != null)
-                        AssetDatabase.DeleteAsset(prefab);
+                // 生成したPrefabを先に（後から作ったものから）消し、出力FBXは最後に消す。
+                // 先にFBXを消すと、それを元にしたPrefabが読み込み直されて「Prefabの読み込みに問題」のエラーが出るため。
+                var paths = record.GeneratedPrefabPaths.AsEnumerable().Reverse().Concat(new[] { record.OutputPath })
+                    .Where(p => AssetDatabase.LoadMainAssetAtPath(p) != null)
+                    .ToArray();
+                var failed = new List<string>();
+                if (paths.Length > 0) AssetDatabase.DeleteAssets(paths, failed);
+                if (failed.Count > 0) FpmLog.Warn("revert: could not delete " + string.Join(", ", failed));
             }
             _records.Remove(record);
             FpmLog.Info($"reverted: {record.PatchId} {record.OutputPath}");

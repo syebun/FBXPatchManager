@@ -10,7 +10,7 @@ namespace Syebun.FbxPatchManager.VRChat
 {
     /// <summary>
     /// アイトラッキングの瞼設定（eyelidsBlendshapes）は、ブレンドシェイプを番号で持つ。差し替え前に番号を名前に直して控え、
-    /// 差し替え後に新しいメッシュの番号へ付け直す（内部設計書8.6）。名前が見つからなければW07に載せる。
+    /// 差し替え後に新しいメッシュの番号へ付け直す（内部設計書8.6）。名前が見つからなければ未設定（-1）にしてW07に載せる。
     /// </summary>
     [FpmOrder(10)]
     public sealed class VrcEyelidFixup : IPrefabFixup
@@ -69,6 +69,9 @@ namespace Syebun.FbxPatchManager.VRChat
                     var newIndex = smr.sharedMesh.GetBlendShapeIndex(name);
                     if (newIndex < 0)
                     {
+                        // 番号をそのまま残すと、出力のメッシュでは別のブレンドシェイプを動かしてしまうため、未設定（-1）にする。
+                        indices.GetArrayElementAtIndex(i).intValue = -1;
+                        changed.Add($"{i}:{name} {captured.Indices[i]}→-1");
                         report.Warn(FpmWarningCode.W07BlendShapeOrderChanged, L.Tr("report.eyelidMissing", i, name));
                         continue;
                     }

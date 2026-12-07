@@ -80,6 +80,12 @@ namespace Syebun.FbxPatchManager.Creator.UI
                 new[] { L.Tr("wizard.mode.overwrite"), L.Tr("wizard.mode.separate") })];
             Field("defaultOutputFolder", "creator.defaultOutputFolder");
             Field("readme", "creator.readme");
+            Field("readmeUrl", "creator.readmeUrl");
+            var readmeUrl = serializedObject.FindProperty("readmeUrl").stringValue;
+            if (!string.IsNullOrWhiteSpace(readmeUrl) && !WebLink.IsSafe(readmeUrl))
+                EditorGUILayout.HelpBox(L.Tr("creator.readmeUrlInvalid"), MessageType.Warning);
+            else if (!string.IsNullOrWhiteSpace(readmeUrl) && FpmGui.Button(L.Tr("creator.readmeUrlOpen")))
+                Application.OpenURL(readmeUrl.Trim());
             Field("requiredProducts", "creator.requiredProducts");
             EditorGUILayout.Space();
         }

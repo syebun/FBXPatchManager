@@ -124,7 +124,7 @@
   "report.blendShapeOrder": "{0}: blend shape order changed from index {1} ({2} → {3})",
   "report.blueprintCleared": "{0}: cleared Blueprint ID ({1})",
   "report.eyelidFixed": "Re-assigned eyelid blend shape indices: {0}",
-  "report.eyelidMissing": "Eyelid setting #{0} \"{1}\" is not in the output mesh",
+  "report.eyelidMissing": "Eyelid setting {0} \"{1}\" is not in the output mesh, so it was cleared. Check the eyelid settings",
   "report.visemeMissing": "Viseme blend shapes not in the output mesh: {0}",
   "settings.section.prefab": "Prefab generation",
   "settings.clearBlueprintId": "Clear VRChat Blueprint ID",
@@ -167,6 +167,9 @@
   "creator.defaultMode": "Default output mode",
   "creator.defaultOutputFolder": "Default output folder",
   "creator.readme": "README (bundled)",
+  "creator.readmeUrl": "README (URL)",
+  "creator.readmeUrlInvalid": "The README URL must start with http:// or https://. The project cannot be built as is.",
+  "creator.readmeUrlOpen": "Open URL to check",
   "creator.requiredProducts": "Required products",
   "creator.targetType": "Type",
   "creator.texture": "Texture",
@@ -273,5 +276,9 @@
   "manager.error": "Detection failed",
   "manager.hasOlder": "(older versions)",
   "creator.typeMismatch": "These files do not match the output type ({0}) and cannot be used.\n{1}",
-  "creator.typeMismatchExisting": "This file does not match the output type ({0}). Specify a file of that type."
+  "creator.typeMismatchExisting": "This file does not match the output type ({0}). Specify a file of that type.",
+  "report.missingScripts": "The source prefab has missing scripts: {0}\nUnity cannot save a prefab that contains missing scripts, so it was not generated. Install the packages the source prefab uses (such as Modular Avatar) in this project, then generate again.",
+  "build.invalidReadmeUrl": "The README URL is not an http/https URL: {0}",
+  "manager.readmeWeb": "README (Web)",
+  "manager.readmeUrl": "README: {0}"
 }

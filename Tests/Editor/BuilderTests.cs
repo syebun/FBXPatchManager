@@ -66,10 +66,11 @@ namespace Syebun.FbxPatchManager.Tests
             foreach (var r in store.Records.Where(r => r.PatchId == _id).ToList()) store.Remove(r);
         }
 
+        /// <summary>差分の作成ができること。内蔵の作成処理があるため、hdiffz.dllがない環境でも常に使える。</summary>
         static void RequireCreator()
         {
-            var creator = new HDiffzNativeCreator();
-            if (!creator.IsAvailable(out var reason)) Assert.Ignore("hdiffz.dll not available: " + reason);
+            var creator = FpmServices.Discover<IDiffCreator>().FirstOrDefault(c => c.IsAvailable(out _));
+            Assert.IsNotNull(creator, "no diff creator is available (the built-in one should always be)");
         }
 
         /// <summary>決まった模様のPNG。seedが違うと一部の画素だけが変わる。</summary>
@@ -225,6 +226,48 @@ namespace Syebun.FbxPatchManager.Tests
             Assert.AreEqual(1, r.Notes.Count);
             using (var package = PatchPackage.Open(r.PackagePath))
                 Assert.AreEqual("1.0.0", package.Manifest.History.Single().Version, "history still lists v1.0.0 from the build record");
+        }
+
+        /// <summary>内蔵（C#）の差分作成でビルドし、当てた結果が改変ファイルと一致する（hdiffz.dllがあっても内蔵を使う）。</summary>
+        [Test]
+        public void BuiltInCreator_BuildsAndApplies()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var mod = _assets.Full("mod.bin");
+            File.WriteAllBytes(mod, Png(2));
+            var project = CreateProject(basePath, mod);
+            var builder = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine);
+            var result = builder.Build(project, new AlwaysContinue());
+            Assert.IsTrue(File.Exists(result.PackagePath));
+            var output = Apply(result.PackagePath, basePath);
+            Assert.AreEqual(Sha256Hasher.ComputeFile(mod), Sha256Hasher.ComputeFile(FpmPaths.ToFull(output)));
+        }
+
+        [Test]
+        public void ReadmeUrl_IsWrittenToManifest()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var mod = _assets.Full("mod.bin");
+            File.WriteAllBytes(mod, Png(2));
+            var project = CreateProject(basePath, mod);
+            project.readmeUrl = " https://example.com/readme ";
+            var result = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine).Build(project, new AlwaysContinue());
+            using (var package = PatchPackage.Open(result.PackagePath))
+                Assert.AreEqual("https://example.com/readme", package.Manifest.ReadmeUrl);
+        }
+
+        [Test]
+        public void ReadmeUrl_NonHttpIsRejected()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var mod = _assets.Full("mod.bin");
+            File.WriteAllBytes(mod, Png(2));
+            var project = CreateProject(basePath, mod);
+            project.readmeUrl = "file:///C:/readme.txt";
+            var builder = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine);
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("B01"));
+            var e = Assert.Throws<FpmException>(() => builder.Build(project, new AlwaysContinue()));
+            Assert.AreEqual(FpmErrorCode.B01BuildVerifyFailed, e.Code);
         }
 
         [Test]

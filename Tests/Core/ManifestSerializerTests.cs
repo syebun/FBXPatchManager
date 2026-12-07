@@ -101,5 +101,40 @@ namespace Syebun.FbxPatchManager.Tests
             Assert.IsTrue(SemVer.TryParse(b, out var vb));
             Assert.AreEqual(sign, System.Math.Sign(va.CompareTo(vb)));
         }
+
+        [TestCase("https://example.com/readme", true)]
+        [TestCase("http://example.com/a?b=c#d", true)]
+        [TestCase("  https://example.com/  ", true)]
+        [TestCase("file:///C:/Windows/System32/calc.exe", false)]
+        [TestCase("javascript:alert(1)", false)]
+        [TestCase("steam://run/1", false)]
+        [TestCase("example.com/readme", false)]
+        [TestCase("https://exa mple.com/", false)]
+        [TestCase("", false)]
+        [TestCase(null, false)]
+        public void WebLink_AcceptsOnlyHttpUrls(string url, bool safe)
+        {
+            Assert.AreEqual(safe, WebLink.IsSafe(url));
+        }
+
+        [Test]
+        public void ReadmeUrl_RoundTrips()
+        {
+            var m = Valid();
+            m.ReadmeUrl = "https://example.com/readme";
+            var json = ManifestSerializer.Serialize(m);
+            StringAssert.Contains("\"readmeUrl\"", json);
+            Assert.AreEqual("https://example.com/readme", ManifestSerializer.Deserialize(json).ReadmeUrl);
+        }
+
+        [Test]
+        public void ReadmeUrl_UnsafeValueDoesNotRejectManifest()
+        {
+            // 開けない形式のURLはパッチを拒否せず、開かないだけにする。
+            var m = Valid();
+            m.ReadmeUrl = "file:///etc/passwd";
+            var back = ManifestSerializer.Deserialize(ManifestSerializer.Serialize(m));
+            Assert.IsNull(WebLink.Normalize(back.ReadmeUrl));
+        }
     }
 }

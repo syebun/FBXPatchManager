@@ -44,6 +44,16 @@ namespace Syebun.FbxPatchManager.UI
         public TargetStatus Status { get; private set; }
         public ApplyRecord Record { get; private set; }
 
+        /// <summary>
+        /// 適用記録を読み直す。ほかの画面（Prefab生成など）で記録が変わっても、古い記録で「元に戻す」をしないようにする。
+        /// </summary>
+        public void RefreshRecord()
+        {
+            if (Manifest == null || Target == null) return;
+            FpmServices.Records.Reload();
+            Record = FpmServices.Records.FindLatest(Manifest.Id, Target.Key);
+        }
+
         public string Mode;
         public string OutputFolder;
         public string OutputFileName;

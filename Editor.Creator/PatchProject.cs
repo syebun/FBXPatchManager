@@ -33,6 +33,8 @@ namespace Syebun.FbxPatchManager.Creator
         public string defaultMode = ApplyModes.Separate;
         public string defaultOutputFolder = "";
         public TextAsset readme;
+        /// <summary>WebのREADMEのURL（http/https）。同梱のREADMEと併用できる。利用者はパッチ管理画面から開く。</summary>
+        public string readmeUrl = "";
         public List<ProductInfo> requiredProducts = new List<ProductInfo>();
         public TargetInfo target = new TargetInfo();
         public List<BaseInfo> bases = new List<BaseInfo>();

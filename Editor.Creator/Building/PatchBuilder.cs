@@ -194,6 +194,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
             if (!SemVer.TryParse(v.version, out _)) errors.Add($"version \"{v.version}\" (SemVer)");
             if (modified == null || !File.Exists(modified)) errors.Add(L.Tr("build.missingModified", $"v{v.version}: {v.modifiedPath}"));
             if (p.target.type != TargetTypes.Fbx && p.target.type != TargetTypes.Texture) errors.Add("target.type");
+            if (!string.IsNullOrWhiteSpace(p.readmeUrl) && !WebLink.IsSafe(p.readmeUrl)) errors.Add(L.Tr("build.invalidReadmeUrl", p.readmeUrl.Trim()));
             if (errors.Count > 0) throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", string.Join(", ", errors)));
         }
 
@@ -394,6 +395,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 Version = v.version.Trim(),
                 Author = string.IsNullOrWhiteSpace(p.author) ? null : p.author,
                 Url = string.IsNullOrWhiteSpace(p.url) ? null : p.url,
+                ReadmeUrl = WebLink.Normalize(p.readmeUrl),
                 MinToolVersion = string.IsNullOrWhiteSpace(p.minToolVersion) ? ToolInfo.Version : p.minToolVersion,
                 ReleaseNotes = string.IsNullOrWhiteSpace(v.notes) ? null : v.notes,
                 RequiredProducts = p.requiredProducts.Where(r => !string.IsNullOrWhiteSpace(r.name)).Select(r => new RequiredProduct
