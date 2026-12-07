@@ -1,0 +1,105 @@
+using NUnit.Framework;
+using Syebun.FbxPatchManager.Core;
+using Syebun.FbxPatchManager.Core.Manifest;
+
+namespace Syebun.FbxPatchManager.Tests
+{
+    public class ManifestSerializerTests
+    {
+        static readonly string Hash = new string('a', 64);
+
+        internal static PatchManifest Valid() => new PatchManifest
+        {
+            Id = "jp.example.test",
+            DisplayName = "Test",
+            Version = "1.0.0",
+            Targets =
+            {
+                new PatchTarget
+                {
+                    Key = "body",
+                    Type = TargetTypes.Fbx,
+                    Output = new OutputInfo { FileName = "body_v1.fbx", Size = 1, Sha256 = Hash },
+                    Bases =
+                    {
+                        new PatchBase
+                        {
+                            Label = "original",
+                            Size = 1,
+                            Sha256 = Hash,
+                            Diff = new DiffEntry { Path = "diffs/body.hdiff", Size = 1, Sha256 = Hash },
+                        }
+                    }
+                }
+            }
+        };
+
+        [Test]
+        public void RoundTrip_KeepsFieldsAndUnknownKeys()
+        {
+            var json = ManifestSerializer.Serialize(Valid()).TrimEnd().TrimEnd('}') + ",\"futureField\":42}";
+            var m = ManifestSerializer.Deserialize(json);
+            Assert.AreEqual("jp.example.test", m.Id);
+            Assert.AreEqual("diffs/body.hdiff", m.Target.Bases[0].Diff.Path);
+            StringAssert.Contains("futureField", ManifestSerializer.Serialize(m));
+        }
+
+        [Test]
+        public void Validate_RejectsTwoTargets()
+        {
+            var m = Valid();
+            m.Targets.Add(Valid().Target);
+            var e = Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+            Assert.AreEqual(FpmErrorCode.E07ManifestInvalid, e.Code);
+        }
+
+        [Test]
+        public void Validate_RejectsPrefabOnTexture()
+        {
+            var m = Valid();
+            m.Target.Type = TargetTypes.Texture;
+            m.Target.Prefab = new PrefabRule();
+            Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+        }
+
+        [Test]
+        public void Validate_RejectsBadHash()
+        {
+            var m = Valid();
+            m.Target.Output.Sha256 = "XYZ";
+            Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+        }
+
+        [Test]
+        public void Validate_NewerToolRequiredIsE05()
+        {
+            var m = Valid();
+            m.MinToolVersion = "99.0.0";
+            var e = Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+            Assert.AreEqual(FpmErrorCode.E05ToolTooOld, e.Code);
+        }
+
+        [TestCase("diffs/a.hdiff", true)]
+        [TestCase("a.hdiff", true)]
+        [TestCase("../a.hdiff", false)]
+        [TestCase("diffs/../../a", false)]
+        [TestCase("/abs/a", false)]
+        [TestCase("C:/a", false)]
+        [TestCase("diffs\\a", false)]
+        [TestCase("diffs//a", false)]
+        public void IsSafeEntryPath(string path, bool expected)
+        {
+            Assert.AreEqual(expected, ManifestSerializer.IsSafeEntryPath(path));
+        }
+
+        [TestCase("1.2.3", "1.2.10", -1)]
+        [TestCase("2.0.0", "1.9.9", 1)]
+        [TestCase("1.0.0", "1.0.0", 0)]
+        public void SemVer_Compare(string a, string b, int sign)
+        {
+            Assert.IsTrue(SemVer.TryParse(a, out var va));
+            Assert.IsTrue(SemVer.TryParse(b, out var vb));
+            Assert.AreEqual(sign, System.Math.Sign(va.CompareTo(vb)));
+        }
+    }
+}

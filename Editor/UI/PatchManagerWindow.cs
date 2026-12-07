@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Syebun.FbxPatchManager.Core;
+using Syebun.FbxPatchManager.Core.Manifest;
+using Syebun.FbxPatchManager.Core.Package;
+using Syebun.FbxPatchManager.Core.State;
+using Syebun.FbxPatchManager.Importing;
+using Syebun.FbxPatchManager.Localization;
+using Syebun.FbxPatchManager.Services;
+using UnityEditor;
+using UnityEditor.UIElements;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Syebun.FbxPatchManager.UI
+{
+    /// <summary>
+    /// パッチ管理ウィンドウ（外部仕様書10章）。左にプロジェクト内の全パッチと状態の一覧、右に選んだパッチの適用画面（ApplyPanel）を並べる。
+    /// 適用・更新・元に戻す・Prefab生成・READMEは右側で行う。
+    /// 同じIDのパッチが複数あるときは最新版だけを一覧に出し、古いものの削除を提案する（内部設計書10章）。
+    /// </summary>
+    public sealed class PatchManagerWindow : EditorWindow
+    {
+        sealed class Entry
+        {
+            public string Path;
+            public FbxPatchAsset Asset;
+            public ApplyWizardModel Model;
+            public List<string> OlderPaths = new List<string>();
+            public string Error;
+            public bool Invalid;
+        }
+
+        [SerializeField] string selectedPath;
+        // Unityは保存したリストを空のリストとして戻すため、空なら絞り込みなしとして扱う（HasFilter）。
+        [SerializeField] List<string> filter;
+
+        bool HasFilter => filter != null && filter.Count > 0;
+
+        readonly List<Entry> _entries = new List<Entry>();
+        ListView _list;
+        ApplyPanel _panel;
+        VisualElement _olderBox;
+        Label _olderLabel;
+        Button _showAll;
+        bool _loaded;
+
+        [MenuItem("Tools/FBX Patch Manager/Patch Manager", priority = 100)]
+        public static void Open() => Open((IEnumerable<string>)null);
+
+        /// <summary>開く。filterを渡すと、そのパッチだけを一覧に出す（右クリックの「当てられるパッチを探す」から）。</summary>
+        public static void Open(IEnumerable<string> filter)
+        {
+            var w = ShowWindow();
+            w.filter = filter?.ToList();
+            w.Refresh();
+            if (w.HasFilter) w.Select(w.filter[0], null);
+        }
+
+        /// <summary>開いて、そのパッチを選んだ状態にする。manualSourcePathを渡すと、そのファイルを適用元として照合する。</summary>
+        public static void Open(string patchAssetPath, string manualSourcePath = null)
+        {
+            var w = ShowWindow();
+            if (!w._loaded || !w._entries.Any(e => e.Path == patchAssetPath)) w.Refresh();
+            w.Select(patchAssetPath, manualSourcePath);
+        }
+
+        static PatchManagerWindow ShowWindow()
+        {
+            var w = GetWindow<PatchManagerWindow>();
+            w.titleContent = new GUIContent(L.Tr("manager.title"));
+            w.minSize = new Vector2(820, 520);
+            w.Show();
+            return w;
+        }
+
+        void CreateGUI()
+        {
+            var root = rootVisualElement;
+            root.Clear();
+
+            var toolbar = new Toolbar();
+            toolbar.Add(new ToolbarButton(Refresh) { text = L.Tr("manager.refresh") });
+            toolbar.Add(new ToolbarButton(ImportFromDisk) { text = L.Tr("manager.import") });
+            _showAll = new ToolbarButton(() =>
+            {
+                filter = null;
+                Refresh();
+            }) { text = L.Tr("manager.showAll") };
+            toolbar.Add(_showAll);
+            root.Add(toolbar);
+
+            var split = new TwoPaneSplitView(0, 260, TwoPaneSplitViewOrientation.Horizontal) { style = { flexGrow = 1 } };
+            root.Add(split);
+
+            _list = new ListView(_entries, 38, MakeItem, BindItem)
+            {
+                selectionType = SelectionType.Single,
+                style = { flexGrow = 1, minWidth = 180 },
+            };
+            _list.selectionChanged += items =>
+            {
+                var e = items.OfType<Entry>().FirstOrDefault();
+                if (e != null && e.Path != _panel.PatchPath) Select(e.Path, null, false);
+            };
+            split.Add(_list);
+
+            var right = new VisualElement { style = { flexGrow = 1 } };
+            _olderBox = new VisualElement { style = { marginLeft = 12, marginRight = 12, marginTop = 6, display = DisplayStyle.None } };
+            _olderLabel = new Label { style = { whiteSpace = WhiteSpace.Normal } };
+            var olderHelp = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
+            _olderLabel.style.flexGrow = 1;
+            olderHelp.Add(_olderLabel);
+            olderHelp.Add(new Button(DeleteOlder) { text = L.Tr("manager.deleteOlder") });
+            _olderBox.Add(olderHelp);
+            right.Add(_olderBox);
+            _panel = new ApplyPanel();
+            _panel.Changed += () => RefreshList();
+            right.Add(_panel);
+            split.Add(right);
+
+            if (!_loaded) EditorApplication.delayCall += () => { if (this != null && !_loaded) Refresh(); };
+            else RebuildList();
+            if (!string.IsNullOrEmpty(selectedPath)) Select(selectedPath, null);
+            else _panel.Reload();
+        }
+
+        VisualElement MakeItem()
+        {
+            var item = new VisualElement { style = { paddingLeft = 6, paddingTop = 2, justifyContent = Justify.Center } };
+            item.Add(new Label { name = "name", style = { unityFontStyleAndWeight = FontStyle.Bold } });
+            item.Add(new Label { name = "state", style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f) } });
+            return item;
+        }
+
+        void BindItem(VisualElement item, int index)
+        {
+            var e = _entries[index];
+            var name = item.Q<Label>("name");
+            var state = item.Q<Label>("state");
+            if (e.Invalid)
+            {
+                name.text = Path.GetFileName(e.Path);
+                state.text = L.Tr("manager.invalid");
+                state.style.color = new Color(0.9f, 0.4f, 0.4f);
+                return;
+            }
+            name.text = $"{e.Asset.DisplayName}  v{e.Asset.Version}";
+            if (e.Error != null)
+            {
+                state.text = L.Tr("manager.error");
+                state.style.color = new Color(0.9f, 0.4f, 0.4f);
+                return;
+            }
+            var s = e.Model?.Status?.State ?? TargetState.NoBase;
+            state.text = L.Tr("stateName." + s) + (e.OlderPaths.Count > 0 ? "  " + L.Tr("manager.hasOlder") : "");
+            state.style.color = s == TargetState.UpdateAvailable ? new Color(0.95f, 0.7f, 0.3f)
+                : s == TargetState.Applied ? new Color(0.45f, 0.8f, 0.45f)
+                : s == TargetState.NoBase || s == TargetState.UnknownContent ? new Color(0.9f, 0.4f, 0.4f)
+                : new Color(0.6f, 0.6f, 0.6f);
+        }
+
+        /// <summary>一覧を作り直す（全パッチの状態を検出し直す）。選択は保つ。</summary>
+        void Refresh()
+        {
+            RefreshList();
+            if (_panel != null && string.IsNullOrEmpty(_panel.PatchPath) && _entries.Count > 0 && !_entries[0].Invalid)
+                Select(_entries[0].Path, null);
+            else _panel?.Reload();
+        }
+
+        void RefreshList()
+        {
+            _loaded = true;
+            _entries.Clear();
+            var assets = AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(p => p.EndsWith(PatchPackage.Extension, StringComparison.OrdinalIgnoreCase))
+                .Select(p => (path: p, asset: AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(p)))
+                .Where(x => x.asset != null)
+                .ToList();
+            var filterSet = HasFilter ? new HashSet<string>(filter) : null;
+
+            var groups = assets.Where(x => x.asset.IsValid).GroupBy(x => x.asset.PatchId).ToList();
+            try
+            {
+                for (var i = 0; i < groups.Count; i++)
+                {
+                    var ordered = groups[i].OrderByDescending(x => SemVer.TryParse(x.asset.Version, out var v) ? v : default).ToList();
+                    var newest = ordered[0];
+                    if (filterSet != null && !groups[i].Any(x => filterSet.Contains(x.path))) continue;
+                    EditorUtility.DisplayProgressBar(L.Tr("progress.title"), L.Tr("manager.detecting", newest.asset.DisplayName), (float)i / groups.Count);
+                    var entry = new Entry { Path = newest.path, Asset = newest.asset, OlderPaths = ordered.Skip(1).Select(x => x.path).ToList() };
+                    try
+                    {
+                        entry.Model = ApplyWizardModel.Load(newest.path);
+                        entry.Model.Detect();
+                    }
+                    catch (FpmException e)
+                    {
+                        entry.Error = $"{e.ShortCode}: {L.Tr("error." + e.ShortCode)} {e.Detail}";
+                    }
+                    _entries.Add(entry);
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+            _entries.Sort((a, b) => string.Compare(a.Asset.DisplayName, b.Asset.DisplayName, StringComparison.CurrentCultureIgnoreCase));
+            foreach (var x in assets.Where(x => !x.asset.IsValid))
+                if (filterSet == null || filterSet.Contains(x.path)) _entries.Add(new Entry { Path = x.path, Asset = x.asset, Invalid = true });
+            RebuildList();
+        }
+
+        void RebuildList()
+        {
+            if (_list == null) return;
+            _list.itemsSource = _entries;
+            _list.Rebuild();
+            _showAll.style.display = HasFilter ? DisplayStyle.Flex : DisplayStyle.None;
+            var index = _entries.FindIndex(e => e.Path == selectedPath);
+            if (index >= 0) _list.SetSelectionWithoutNotify(new[] { index });
+            UpdateOlderBox();
+        }
+
+        /// <summary>パッチを選び、右側に表示する。一覧にない古い版を指定したときは、そのまま右側に出す。</summary>
+        void Select(string path, string manualSource, bool syncList = true)
+        {
+            selectedPath = path;
+            if (_panel == null) return;
+            if (syncList && _list != null)
+            {
+                var index = _entries.FindIndex(e => e.Path == path);
+                if (index >= 0)
+                {
+                    _list.SetSelectionWithoutNotify(new[] { index });
+                    _list.ScrollToItem(index);
+                }
+                else _list.ClearSelection();
+            }
+            _panel.Load(path, manualSource);
+            UpdateOlderBox();
+        }
+
+        void UpdateOlderBox()
+        {
+            if (_olderBox == null) return;
+            var e = _entries.FirstOrDefault(x => x.Path == selectedPath);
+            var show = e != null && e.OlderPaths.Count > 0;
+            _olderBox.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            if (show) _olderLabel.text = L.Tr("manager.older", string.Join("\n", e.OlderPaths));
+        }
+
+        void DeleteOlder()
+        {
+            var e = _entries.FirstOrDefault(x => x.Path == selectedPath);
+            if (e == null || e.OlderPaths.Count == 0) return;
+            if (!EditorUtility.DisplayDialog(L.Tr("confirm.title"), L.Tr("manager.deleteOlderConfirm", string.Join("\n", e.OlderPaths)), L.Tr("confirm.ok"), L.Tr("confirm.cancel")))
+                return;
+            foreach (var p in e.OlderPaths) AssetDatabase.DeleteAsset(p);
+            RefreshList();
+        }
+
+        /// <summary>ディスク上の.fbxpatchをAssets/FBXPatches/へコピーして取り込む（外部仕様書5.2）。</summary>
+        void ImportFromDisk()
+        {
+            var file = EditorUtility.OpenFilePanel(L.Tr("manager.import"), "", "fbxpatch");
+            if (string.IsNullOrEmpty(file)) return;
+            const string folder = "Assets/FBXPatches";
+            if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", "FBXPatches");
+            var destination = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Path.GetFileName(file)}");
+            File.Copy(file, FpmPaths.ToFull(destination));
+            AssetDatabase.ImportAsset(destination);
+            RefreshList();
+            Select(destination, null);
+        }
+    }
+}

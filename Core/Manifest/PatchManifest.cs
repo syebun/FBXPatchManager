@@ -1,0 +1,123 @@
+using System.Collections.Generic;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Syebun.FbxPatchManager.Core.Manifest
+{
+    // マニフェストのデータモデル（内部設計書5.1）。
+    // 未知の項目は ExtensionData に残し、書き戻すときに消さない。
+
+    public sealed class PatchManifest
+    {
+        [JsonProperty("formatVersion")] public int FormatVersion = 1;
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("displayName")] public string DisplayName;
+        [JsonProperty("version")] public string Version;
+        [JsonProperty("author")] public string Author;
+        [JsonProperty("url")] public string Url;
+        [JsonProperty("minToolVersion")] public string MinToolVersion;
+        [JsonProperty("releaseNotes")] public string ReleaseNotes;
+        [JsonProperty("requiredProducts")] public List<RequiredProduct> RequiredProducts = new List<RequiredProduct>();
+        [JsonProperty("defaultMode")] public string DefaultMode;
+        [JsonProperty("defaultOutputFolder")] public string DefaultOutputFolder;
+        [JsonProperty("targets")] public List<PatchTarget> Targets = new List<PatchTarget>();
+        [JsonProperty("history")] public List<HistoryEntry> History = new List<HistoryEntry>();
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+
+        /// <summary>初版はターゲットが1つだけ。</summary>
+        [JsonIgnore] public PatchTarget Target => Targets != null && Targets.Count > 0 ? Targets[0] : null;
+    }
+
+    public sealed class RequiredProduct
+    {
+        [JsonProperty("name")] public string Name;
+        [JsonProperty("versions")] public List<string> Versions = new List<string>();
+        [JsonProperty("url")] public string Url;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public static class TargetTypes
+    {
+        public const string Fbx = "fbx";
+        public const string Texture = "texture";
+    }
+
+    public static class ApplyModes
+    {
+        public const string Overwrite = "overwrite";
+        public const string Separate = "separate";
+    }
+
+    public static class BaseKinds
+    {
+        public const string Original = "original";
+        public const string PreviousOutput = "previousOutput";
+    }
+
+    public sealed class PatchTarget
+    {
+        [JsonProperty("key")] public string Key;
+        [JsonProperty("type")] public string Type;
+        [JsonProperty("output")] public OutputInfo Output;
+        [JsonProperty("bases")] public List<PatchBase> Bases = new List<PatchBase>();
+        [JsonProperty("importOverrides")] public JObject ImportOverrides;
+        [JsonProperty("prefab")] public PrefabRule Prefab;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class OutputInfo
+    {
+        [JsonProperty("fileName")] public string FileName;
+        [JsonProperty("size")] public long Size;
+        [JsonProperty("sha256")] public string Sha256;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class PatchBase
+    {
+        [JsonProperty("label")] public string Label;
+        [JsonProperty("kind")] public string Kind = BaseKinds.Original;
+        [JsonProperty("size")] public long Size;
+        [JsonProperty("sha256")] public string Sha256;
+        [JsonProperty("diff")] public DiffEntry Diff;
+        [JsonProperty("hints")] public BaseHints Hints;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class DiffEntry
+    {
+        [JsonProperty("path")] public string Path;
+        [JsonProperty("size")] public long Size;
+        [JsonProperty("sha256")] public string Sha256;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class BaseHints
+    {
+        [JsonProperty("path")] public string Path;
+        [JsonProperty("fileName")] public string FileName;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class PrefabRule
+    {
+        [JsonProperty("sourcePrefabPaths")] public List<string> SourcePrefabPaths = new List<string>();
+        [JsonProperty("nameRule")] public string NameRule;
+        [JsonProperty("renameMap")] public List<RenameEntry> RenameMap = new List<RenameEntry>();
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    public sealed class RenameEntry
+    {
+        [JsonProperty("from")] public string From;
+        [JsonProperty("to")] public string To;
+    }
+
+    public sealed class HistoryEntry
+    {
+        [JsonProperty("version")] public string Version;
+        [JsonProperty("outputSize")] public long OutputSize;
+        [JsonProperty("outputSha256")] public string OutputSha256;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+}

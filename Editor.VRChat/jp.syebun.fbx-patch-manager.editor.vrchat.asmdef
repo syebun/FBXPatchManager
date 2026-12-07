@@ -1,0 +1,27 @@
+{
+    "name": "jp.syebun.fbx-patch-manager.editor.vrchat",
+    "rootNamespace": "Syebun.FbxPatchManager.VRChat",
+    "references": [
+        "jp.syebun.fbx-patch-manager.core",
+        "jp.syebun.fbx-patch-manager.editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "FPM_VRCSDK"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.vrchat.avatars",
+            "expression": "0.0.0",
+            "define": "FPM_VRCSDK"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -1,0 +1,27 @@
+{
+    "name": "jp.syebun.fbx-patch-manager.editor.tests",
+    "rootNamespace": "Syebun.FbxPatchManager.Tests",
+    "references": [
+        "jp.syebun.fbx-patch-manager.core",
+        "jp.syebun.fbx-patch-manager.editor",
+        "jp.syebun.fbx-patch-manager.editor.creator",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

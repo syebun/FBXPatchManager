@@ -1,0 +1,17 @@
+{
+  "name": "jp.syebun.fbx-patch-manager",
+  "displayName": "FBX Patch Manager",
+  "description": "改変FBX・テクスチャを差分パッチ（HDiffPatch形式）で配布・適用するエディタ拡張",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "author": {
+    "name": "syebun",
+    "url": "https://github.com/syebun",
+    "email": "syebun@gmail.com"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1"
+  },
+  "vpmDependencies": {}
+}
