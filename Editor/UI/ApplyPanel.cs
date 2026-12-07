@@ -77,7 +77,8 @@ namespace Syebun.FbxPatchManager.UI
         {
             var root = this;
             root.Clear();
-            var scroll = new ScrollView(ScrollViewMode.Vertical) { style = { flexGrow = 1 } };
+            // 横スクロールは出さない。中身は幅に合わせて折り返す・縮める。
+            var scroll = new ScrollView(ScrollViewMode.Vertical) { style = { flexGrow = 1 }, horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             var body = scroll.contentContainer;
             body.style.paddingLeft = body.style.paddingRight = 12;
             body.style.paddingTop = 10;
@@ -87,10 +88,12 @@ namespace Syebun.FbxPatchManager.UI
             _subtitle = new Label { style = { color = new Color(0.6f, 0.6f, 0.6f), marginBottom = 6, whiteSpace = WhiteSpace.Normal } };
             var titleRow = Row();
             _title.style.flexGrow = 1;
+            _title.style.flexShrink = 1;
+            _title.style.whiteSpace = WhiteSpace.Normal;
             titleRow.Add(_title);
             _readme = new Button(() => { if (_model?.Asset != null) PatchReadme.Open(_model.Asset); }) { text = "README" };
-            titleRow.Add(_readme);
-            titleRow.Add(new Button(() => { if (_model?.Asset != null) EditorGUIUtility.PingObject(_model.Asset); }) { text = L.Tr("manager.ping") });
+            titleRow.Add(Fixed(_readme));
+            titleRow.Add(Fixed(new Button(() => { if (_model?.Asset != null) EditorGUIUtility.PingObject(_model.Asset); }) { text = L.Tr("manager.ping") }));
             body.Add(titleRow);
             body.Add(_subtitle);
 
@@ -100,11 +103,15 @@ namespace Syebun.FbxPatchManager.UI
             body.Add(_stateBox);
             _sourceLabel = new Label { style = { whiteSpace = WhiteSpace.Normal, marginTop = 2, marginBottom = 4 } };
             body.Add(_sourceLabel);
-            var manualRow = Row();
+            var manualRow = new VisualElement();
             _manualField = new ObjectField(L.Tr("wizard.manual")) { objectType = typeof(UnityEngine.Object), allowSceneObjects = false, style = { flexGrow = 1 } };
+            Shrinkable(_manualField);
             manualRow.Add(_manualField);
-            manualRow.Add(new Button(OnManualCheck) { text = L.Tr("wizard.manual.check") });
-            manualRow.Add(new Button(OnRedetect) { text = L.Tr("wizard.redetect") });
+            var manualButtons = Row();
+            manualButtons.style.justifyContent = Justify.FlexEnd;
+            manualButtons.Add(Fixed(new Button(OnManualCheck) { text = L.Tr("wizard.manual.check") }));
+            manualButtons.Add(Fixed(new Button(OnRedetect) { text = L.Tr("wizard.redetect") }));
+            manualRow.Add(manualButtons);
             body.Add(manualRow);
 
             // 2. 出力
@@ -124,8 +131,8 @@ namespace Syebun.FbxPatchManager.UI
             var folderRow = Row();
             _folder = new TextField(L.Tr("wizard.folder")) { style = { flexGrow = 1 } };
             _folder.RegisterValueChangedCallback(e => _model?.ChooseOutput(e.newValue, null));
-            folderRow.Add(_folder);
-            folderRow.Add(new Button(OnBrowseFolder) { text = L.Tr("wizard.browse") });
+            folderRow.Add(Shrinkable(_folder));
+            folderRow.Add(Fixed(new Button(OnBrowseFolder) { text = L.Tr("wizard.browse") }));
             _separateBox.Add(folderRow);
             _fileName = new TextField(L.Tr("wizard.fileName"));
             _fileName.RegisterValueChangedCallback(e => _model?.ChooseOutput(null, e.newValue));
@@ -308,13 +315,19 @@ namespace Syebun.FbxPatchManager.UI
             foreach (var candidate in _model.PrefabCandidates)
             {
                 var c = candidate;
-                var toggle = new Toggle($"{c.Path}  ({L.Tr("prefabKind." + c.Kind)}{(c.IsDefault ? ", " + L.Tr("wizard.prefab.default") : "")})")
+                // チェックを左に置き、長いパスは折り返す（見切れや横スクロールを出さないため）。
+                var toggle = new Toggle
                 {
+                    text = $"{c.Path}  ({L.Tr("prefabKind." + c.Kind)}{(c.IsDefault ? ", " + L.Tr("wizard.prefab.default") : "")})",
                     value = c.Selected,
-                    style = { whiteSpace = WhiteSpace.Normal },
+                    style = { flexShrink = 1, minWidth = 0 },
                 };
-                toggle.labelElement.style.minWidth = 0;
-                toggle.labelElement.style.flexShrink = 1;
+                var text = toggle.Q<Label>(className: Toggle.textUssClassName);
+                if (text != null)
+                {
+                    text.style.whiteSpace = WhiteSpace.Normal;
+                    text.style.flexShrink = 1;
+                }
                 toggle.RegisterValueChangedCallback(e => c.Selected = e.newValue);
                 _prefabList.Add(toggle);
             }
@@ -502,6 +515,22 @@ namespace Syebun.FbxPatchManager.UI
         {
             style = { unityFontStyleAndWeight = FontStyle.Bold, marginTop = 10, marginBottom = 4, fontSize = 13 }
         };
+
+        /// <summary>幅が足りないときに縮む入力欄にする。</summary>
+        static T Shrinkable<T>(T field) where T : VisualElement
+        {
+            field.style.flexGrow = 1;
+            field.style.flexShrink = 1;
+            field.style.minWidth = 0;
+            return field;
+        }
+
+        /// <summary>縮まないボタンにする（文字が見切れないように）。</summary>
+        static T Fixed<T>(T element) where T : VisualElement
+        {
+            element.style.flexShrink = 0;
+            return element;
+        }
 
         static VisualElement Row() => new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
     }

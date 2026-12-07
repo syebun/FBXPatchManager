@@ -9,7 +9,8 @@ namespace Syebun.FbxPatchManager.Targets
     [FpmOrder(0)]
     public sealed class TextureTargetHandler : TargetHandlerBase
     {
-        static readonly string[] CommonExtensions = { ".png", ".psd", ".tga", ".jpg", ".jpeg", ".tif", ".tiff", ".exr", ".bmp", ".gif", ".hdr" };
+        /// <summary>テクスチャとして扱う拡張子（パッチプロジェクトで指定できるファイルの判定にも使う）。</summary>
+        public static readonly string[] CommonExtensions = { ".png", ".psd", ".tga", ".jpg", ".jpeg", ".tif", ".tiff", ".exr", ".bmp", ".gif", ".hdr" };
 
         public override string Type => TargetTypes.Texture;
         public override bool SupportsPrefabGeneration => false;

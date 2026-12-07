@@ -44,8 +44,11 @@ namespace Syebun.FbxPatchManager.UI
         void OnGUI()
         {
             if (_model == null) _model = new PrefabGeneratorModel();
+            // ラベル幅はウィンドウ幅に合わせる。横スクロールは出さず、長い文字は折り返す。
+            var labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = Mathf.Clamp(position.width * 0.3f, 110, 200);
             EditorGUILayout.HelpBox(L.Tr("prefabGen.hint"), MessageType.None);
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            _scroll = EditorGUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView);
 
             var output = ModelField(L.Tr("prefabGen.output"), _model.OutputPath);
             if (output != _model.OutputPath) _model.SetOutput(output);
@@ -60,20 +63,20 @@ namespace Syebun.FbxPatchManager.UI
             var patch = (FbxPatchAsset)EditorGUILayout.ObjectField(L.Tr("prefabGen.patch"), _model.Patch, typeof(FbxPatchAsset), false);
             if (patch != _model.Patch) _model.SetPatch(patch);
             _model.NameRule = EditorGUILayout.TextField(L.Tr("prefabGen.nameRule"), _model.NameRule);
-            EditorGUILayout.LabelField(" ", "{SourcePrefab} {OutputName} {PatchName} {Version}", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(" ", "{SourcePrefab} {OutputName} {PatchName} {Version}", EditorStyles.wordWrappedMiniLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 _model.DestinationFolder = EditorGUILayout.TextField(L.Tr("prefabGen.destination"), _model.DestinationFolder);
                 if (GUILayout.Button("…", GUILayout.Width(24))) PickFolder();
             }
             if (string.IsNullOrWhiteSpace(_model.DestinationFolder))
-                EditorGUILayout.LabelField(" ", L.Tr("prefabGen.destinationDefault"), EditorStyles.miniLabel);
+                EditorGUILayout.LabelField(" ", L.Tr("prefabGen.destinationDefault"), EditorStyles.wordWrappedMiniLabel);
             var matching = EditorGUILayout.Popup(L.Tr("wizard.prefab.matching"), _model.Matching == ObjectMatching.ByName ? 1 : 0,
                 new[] { L.Tr("wizard.prefab.byHierarchy"), L.Tr("wizard.prefab.byName") });
             _model.Matching = matching == 1 ? ObjectMatching.ByName : ObjectMatching.ByHierarchy;
-            _model.KeepVariantChain = EditorGUILayout.Toggle(L.Tr("wizard.prefab.keepChain"), _model.KeepVariantChain);
-            _model.ClearBlueprintId = EditorGUILayout.Toggle(L.Tr("wizard.prefab.clearBlueprint"), _model.ClearBlueprintId);
-            _model.FixBlendShapeIndices = EditorGUILayout.Toggle(L.Tr("settings.fixBlendShapeIndices"), _model.FixBlendShapeIndices);
+            _model.KeepVariantChain = FpmGui.Toggle(_model.KeepVariantChain, L.Tr("wizard.prefab.keepChain"));
+            _model.ClearBlueprintId = FpmGui.Toggle(_model.ClearBlueprintId, L.Tr("wizard.prefab.clearBlueprint"));
+            _model.FixBlendShapeIndices = FpmGui.Toggle(_model.FixBlendShapeIndices, L.Tr("settings.fixBlendShapeIndices"));
             EditorGUILayout.EndScrollView();
 
             EditorGUILayout.Space();
@@ -84,6 +87,7 @@ namespace Syebun.FbxPatchManager.UI
             {
                 if (GUILayout.Button(L.Tr("prefabGen.run"), GUILayout.Height(28))) Run();
             }
+            EditorGUIUtility.labelWidth = labelWidth;
         }
 
         void DrawSources()
@@ -95,21 +99,22 @@ namespace Syebun.FbxPatchManager.UI
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    s.Selected = EditorGUILayout.ToggleLeft(s.PrefabPath, s.Selected);
-                    GUILayout.Label(s.Kind + (s.IsDefault ? " / " + L.Tr("wizard.prefab.default") : ""), EditorStyles.miniLabel, GUILayout.Width(130));
+                    s.Selected = FpmGui.Toggle(s.Selected, $"{s.PrefabPath}  ({s.Kind}{(s.IsDefault ? ", " + L.Tr("wizard.prefab.default") : "")})", 30);
                     if (GUILayout.Button("×", GUILayout.Width(22))) remove = s;
                 }
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    // 参照しているFBXが複数あるときだけ選べるようにする。
+                    // 参照しているFBXが複数あるときだけ選べるようにする。選択肢はファイル名にし、下に全体のパスを出す。
                     if (s.Originals.Count > 1)
                     {
-                        var index = EditorGUILayout.Popup(L.Tr("prefabGen.original"), s.OriginalIndex, s.Originals.Select(o => o.Replace('/', '∕')).ToArray());
+                        var names = s.Originals.Select((o, i) => $"{i + 1}. {System.IO.Path.GetFileName(o)}").ToArray();
+                        var index = EditorGUILayout.Popup(L.Tr("prefabGen.original"), s.OriginalIndex, names);
                         if (index != s.OriginalIndex) _model.SetOriginalIndex(s, index);
+                        EditorGUILayout.LabelField(" ", s.Original ?? "-", EditorStyles.wordWrappedMiniLabel);
                     }
                     else
                     {
-                        EditorGUILayout.LabelField(L.Tr("prefabGen.original"), s.Original ?? "-", EditorStyles.miniLabel);
+                        EditorGUILayout.LabelField(L.Tr("prefabGen.original"), s.Original ?? "-", EditorStyles.wordWrappedMiniLabel);
                     }
                 }
             }
@@ -119,7 +124,7 @@ namespace Syebun.FbxPatchManager.UI
             {
                 var added = (GameObject)EditorGUILayout.ObjectField(L.Tr("wizard.prefab.add"), null, typeof(GameObject), false);
                 if (added != null) Add(AssetDatabase.GetAssetPath(added));
-                if (GUILayout.Button(L.Tr("prefabGen.addSelected"), GUILayout.Width(150)))
+                if (GUILayout.Button(L.Tr("prefabGen.addSelected"), GUILayout.ExpandWidth(false)))
                     foreach (var p in Selection.assetGUIDs.Select(AssetDatabase.GUIDToAssetPath).Where(PrefabGeneratorModel.IsPrefab)) Add(p);
             }
         }

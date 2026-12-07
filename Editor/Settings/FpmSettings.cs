@@ -124,13 +124,13 @@ namespace Syebun.FbxPatchManager.Settings
                     var next = EditorGUILayout.Popup(L.Tr("settings.language"), index < 0 ? 0 : index, labels);
                     if (next != index) FpmSettings.Language = LanguageValues[next];
 
-                    FpmSettings.AutoOpenWizard = EditorGUILayout.Toggle(L.Tr("settings.autoOpen"), FpmSettings.AutoOpenWizard);
-                    FpmSettings.BackupByDefault = EditorGUILayout.Toggle(L.Tr("settings.backup"), FpmSettings.BackupByDefault);
+                    FpmSettings.AutoOpenWizard = UI.FpmGui.Toggle(FpmSettings.AutoOpenWizard, L.Tr("settings.autoOpen"));
+                    FpmSettings.BackupByDefault = UI.FpmGui.Toggle(FpmSettings.BackupByDefault, L.Tr("settings.backup"));
 
                     EditorGUILayout.Space();
                     EditorGUILayout.LabelField(L.Tr("settings.section.prefab"), EditorStyles.boldLabel);
-                    FpmSettings.ClearBlueprintId = EditorGUILayout.Toggle(L.Tr("settings.clearBlueprintId"), FpmSettings.ClearBlueprintId);
-                    FpmSettings.FixBlendShapeIndices = EditorGUILayout.Toggle(L.Tr("settings.fixBlendShapeIndices"), FpmSettings.FixBlendShapeIndices);
+                    FpmSettings.ClearBlueprintId = UI.FpmGui.Toggle(FpmSettings.ClearBlueprintId, L.Tr("settings.clearBlueprintId"));
+                    FpmSettings.FixBlendShapeIndices = UI.FpmGui.Toggle(FpmSettings.FixBlendShapeIndices, L.Tr("settings.fixBlendShapeIndices"));
 
                     EditorGUILayout.Space();
                     EditorGUILayout.LabelField(L.Tr("settings.section.project"), EditorStyles.boldLabel);
@@ -142,7 +142,7 @@ namespace Syebun.FbxPatchManager.Settings
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         FpmSettings.HDiffzPath = EditorGUILayout.DelayedTextField(L.Tr("settings.hdiffzPath"), FpmSettings.HDiffzPath);
-                        if (GUILayout.Button(L.Tr("common.browse"), GUILayout.Width(80)))
+                        if (UI.FpmGui.Button(L.Tr("common.browse")))
                         {
                             var picked = EditorUtility.OpenFilePanel("hdiffz.dll", "", "dll");
                             if (!string.IsNullOrEmpty(picked)) FpmSettings.HDiffzPath = picked;
@@ -150,7 +150,7 @@ namespace Syebun.FbxPatchManager.Settings
                     }
 
                     EditorGUILayout.Space();
-                    if (GUILayout.Button(L.Tr("settings.clearHashCache"), GUILayout.Width(240)))
+                    if (UI.FpmGui.Button(L.Tr("settings.clearHashCache")))
                         FpmServices.HashCache.Clear();
                 },
                 keywords = new HashSet<string>(new[] { "FBX", "Patch", "fbxpatch", "hdiffz", "VRChat" }),

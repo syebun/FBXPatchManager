@@ -2,7 +2,7 @@
   "name": "jp.syebun.fbx-patch-manager",
   "displayName": "FBX Patch Manager",
   "description": "改変FBX・テクスチャを差分パッチ（HDiffPatch形式）で配布・適用するエディタ拡張",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "unity": "2022.3",
   "author": {
     "name": "syebun",

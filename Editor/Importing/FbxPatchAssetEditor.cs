@@ -20,10 +20,10 @@ namespace Syebun.FbxPatchManager.Importing
                 return;
             }
 
-            EditorGUILayout.LabelField(asset.DisplayName, EditorStyles.boldLabel);
-            EditorGUILayout.LabelField(L.Tr("inspector.version"), asset.Version);
-            EditorGUILayout.LabelField(L.Tr("inspector.author"), asset.Author ?? "-");
-            EditorGUILayout.LabelField("ID", asset.PatchId);
+            EditorGUILayout.LabelField(asset.DisplayName, FpmGui.WrappedBold);
+            FpmGui.Info(L.Tr("inspector.version"), asset.Version, EditorStyles.wordWrappedLabel);
+            FpmGui.Info(L.Tr("inspector.author"), asset.Author, EditorStyles.wordWrappedLabel);
+            FpmGui.Info("ID", asset.PatchId, EditorStyles.wordWrappedLabel);
 
             var manifest = asset.Manifest;
             if (manifest?.Target != null)
@@ -31,7 +31,7 @@ namespace Syebun.FbxPatchManager.Importing
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField(L.Tr("inspector.bases"), EditorStyles.boldLabel);
                 foreach (var b in manifest.Target.Bases)
-                    EditorGUILayout.LabelField("・" + b.Label);
+                    EditorGUILayout.LabelField("・" + b.Label, EditorStyles.wordWrappedLabel);
             }
 
             EditorGUILayout.Space();

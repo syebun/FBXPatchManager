@@ -70,11 +70,12 @@ namespace Syebun.FbxPatchManager.UI
                 EditorGUILayout.LabelField(L.Tr("result.empty"));
                 return;
             }
-            EditorGUILayout.LabelField(_content.Title, EditorStyles.boldLabel);
-            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+            EditorGUILayout.LabelField(_content.Title, FpmGui.WrappedBold);
+            // 横スクロールは出さず、長い文字は折り返す。
+            _scroll = EditorGUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView);
 
             if (_content.Error != null) EditorGUILayout.HelpBox(_content.Error, MessageType.Error);
-            foreach (var line in _content.Lines) EditorGUILayout.LabelField(line, EditorStyles.wordWrappedLabel);
+            foreach (var line in _content.Lines) FpmGui.Text(line);
 
             if (_content.Paths.Count > 0)
             {
@@ -102,16 +103,16 @@ namespace Syebun.FbxPatchManager.UI
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(L.Tr("result.copy"))) EditorGUIUtility.systemCopyBuffer = _content.ToText();
-                if (GUILayout.Button(L.Tr("result.openLogs"))) EditorUtility.RevealInFinder(FpmPaths.LogDirectory);
+                if (FpmGui.Button(L.Tr("result.copy"))) EditorGUIUtility.systemCopyBuffer = _content.ToText();
+                if (FpmGui.Button(L.Tr("result.openLogs"))) EditorUtility.RevealInFinder(FpmPaths.LogDirectory);
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button(L.Tr("common.close"), GUILayout.Width(90))) Close();
+                if (GUILayout.Button(L.Tr("common.close"), GUILayout.MinWidth(80), GUILayout.ExpandWidth(false))) Close();
             }
         }
 
         static void PathButton(string path)
         {
-            if (GUILayout.Button(path, EditorStyles.linkLabel))
+            if (GUILayout.Button(FpmGui.Wrap(path, FpmGui.WrappedLink, FpmGui.AvailableWidth()), FpmGui.WrappedLink, GUILayout.MaxWidth(FpmGui.AvailableWidth())))
             {
                 var asset = AssetDatabase.LoadMainAssetAtPath(path);
                 if (asset != null)

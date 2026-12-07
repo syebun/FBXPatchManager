@@ -31,42 +31,39 @@ namespace Syebun.FbxPatchManager.Creator.UI
             serializedObject.Update();
             var p = Project;
 
-            EditorGUILayout.LabelField(string.IsNullOrEmpty(p.displayName) ? p.name : p.displayName, EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(string.IsNullOrEmpty(p.displayName) ? p.name : p.displayName, FpmGui.WrappedBold);
             EditorGUILayout.HelpBox(L.Tr("creator.notDistributed"), MessageType.None);
 
-            _showBasic = EditorGUILayout.BeginFoldoutHeaderGroup(_showBasic, L.Tr("creator.section.basic"));
+            _showBasic = FpmGui.Section(_showBasic, L.Tr("creator.section.basic"));
             if (_showBasic) DrawBasic();
-            EditorGUILayout.EndFoldoutHeaderGroup();
 
-            _showTarget = EditorGUILayout.BeginFoldoutHeaderGroup(_showTarget, L.Tr("creator.section.target"));
+            _showTarget = FpmGui.Section(_showTarget, L.Tr("creator.section.target"));
             if (_showTarget) DrawTarget(p);
-            EditorGUILayout.EndFoldoutHeaderGroup();
 
-            _showBases = EditorGUILayout.BeginFoldoutHeaderGroup(_showBases, L.Tr("creator.section.bases"));
+            _showBases = FpmGui.Section(_showBases, L.Tr("creator.section.bases"));
             if (_showBases) DrawBases(p);
-            EditorGUILayout.EndFoldoutHeaderGroup();
 
-            _showVersions = EditorGUILayout.BeginFoldoutHeaderGroup(_showVersions, L.Tr("creator.section.versions", p.versions.Count));
+            _showVersions = FpmGui.Section(_showVersions, L.Tr("creator.section.versions", p.versions.Count));
             if (_showVersions) DrawVersions(p);
-            EditorGUILayout.EndFoldoutHeaderGroup();
 
             if (p.target.type == TargetTypes.Fbx)
             {
-                _showPrefab = EditorGUILayout.BeginFoldoutHeaderGroup(_showPrefab, L.Tr("creator.section.prefab"));
+                _showPrefab = FpmGui.Section(_showPrefab, L.Tr("creator.section.prefab"));
                 if (_showPrefab) DrawPrefabRule(p);
-                EditorGUILayout.EndFoldoutHeaderGroup();
-            }
+                }
 
-            _showBuild = EditorGUILayout.BeginFoldoutHeaderGroup(_showBuild, L.Tr("creator.section.build"));
+            _showBuild = FpmGui.Section(_showBuild, L.Tr("creator.section.build"));
             if (_showBuild) DrawBuild(p);
-            EditorGUILayout.EndFoldoutHeaderGroup();
 
             serializedObject.ApplyModifiedProperties();
         }
 
         void Field(string name, string labelKey)
         {
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(name), new GUIContent(L.Tr(labelKey)), true);
+            var property = serializedObject.FindProperty(name);
+            // チェックボックスは、長いラベルが見切れないよう左にチェック・右に折り返す文字で描く。
+            if (property.propertyType == SerializedPropertyType.Boolean) FpmGui.Toggle(property, L.Tr(labelKey));
+            else EditorGUILayout.PropertyField(property, new GUIContent(L.Tr(labelKey)), true);
         }
 
         void DrawBasic()
@@ -99,22 +96,44 @@ namespace Syebun.FbxPatchManager.Creator.UI
             EditorGUILayout.Space();
         }
 
-        /// <summary>プロジェクト内ならオブジェクト欄、外ならパスの文字列で指定する。</summary>
+        /// <summary>
+        /// プロジェクト内ならオブジェクト欄、外ならパスの文字列で指定する。
+        /// 出力の設定の種別（FBX / テクスチャ）に合うファイルだけを受け付ける。
+        /// </summary>
         static void PathField(string label, SerializedProperty property, string targetType)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
                 var current = CreatorPaths.IsAssetPath(property.stringValue) ? AssetDatabase.LoadMainAssetAtPath(property.stringValue) : null;
-                var picked = EditorGUILayout.ObjectField(label, current, typeof(Object), false);
-                if (picked != current && picked != null) property.stringValue = AssetDatabase.GetAssetPath(picked);
-                if (GUILayout.Button(L.Tr("common.browse"), GUILayout.Width(70)))
+                if (current != null && !TargetFiles.ObjectType(targetType).IsInstanceOfType(current)) current = null;
+                var picked = EditorGUILayout.ObjectField(label, current, TargetFiles.ObjectType(targetType), false);
+                if (picked != current && picked != null)
                 {
-                    var file = EditorUtility.OpenFilePanel(label, "", targetType == TargetTypes.Fbx ? "fbx" : "");
-                    if (!string.IsNullOrEmpty(file)) property.stringValue = CreatorPaths.ToStored(file);
+                    var path = AssetDatabase.GetAssetPath(picked);
+                    if (TargetFiles.Matches(path, targetType)) property.stringValue = path;
+                    else ShowMismatch(new[] { path }, targetType);
+                }
+                if (FpmGui.Button(L.Tr("common.browse")))
+                {
+                    var file = EditorUtility.OpenFilePanelWithFilters(label, "", TargetFiles.PanelFilters(targetType));
+                    if (!string.IsNullOrEmpty(file))
+                    {
+                        if (TargetFiles.Matches(file, targetType)) property.stringValue = CreatorPaths.ToStored(file);
+                        else ShowMismatch(new[] { file }, targetType);
+                    }
                 }
             }
             if (!string.IsNullOrEmpty(property.stringValue) && !CreatorPaths.IsAssetPath(property.stringValue))
-                EditorGUILayout.LabelField(" ", property.stringValue, EditorStyles.miniLabel);
+                FpmGui.Info(" ", property.stringValue);
+            if (!string.IsNullOrEmpty(property.stringValue) && !TargetFiles.Matches(property.stringValue, targetType))
+                EditorGUILayout.HelpBox(L.Tr("creator.typeMismatchExisting", TargetFiles.DisplayName(targetType)), MessageType.Warning);
+        }
+
+        /// <summary>種別に合わないファイルを指定されたときの知らせ。</summary>
+        static void ShowMismatch(System.Collections.Generic.IEnumerable<string> paths, string targetType)
+        {
+            EditorUtility.DisplayDialog("FBX Patch Manager",
+                L.Tr("creator.typeMismatch", TargetFiles.DisplayName(targetType), string.Join("\n", paths.Select(Path.GetFileName))), "OK");
         }
 
         void DrawBases(PatchProject p)
@@ -140,19 +159,19 @@ namespace Syebun.FbxPatchManager.Creator.UI
                             GUIUtility.ExitGUI();
                         }
                     }
-                    EditorGUILayout.LabelField(L.Tr("creator.basePath"), b.path, EditorStyles.wordWrappedMiniLabel);
+                    FpmGui.Info(L.Tr("creator.basePath"), b.path);
+                    if (!TargetFiles.Matches(b.path, p.target.type))
+                        EditorGUILayout.HelpBox(L.Tr("creator.typeMismatchExisting", TargetFiles.DisplayName(p.target.type)), MessageType.Warning);
                     var full = CreatorPaths.Resolve(b.path);
                     var exists = full != null && File.Exists(full);
-                    EditorGUILayout.LabelField(" ", exists
-                        ? $"{Size(b.size)}  SHA-256 {Short(b.sha256)}"
-                        : L.Tr("creator.missing"), EditorStyles.miniLabel);
+                    FpmGui.Info(" ", exists ? $"{Size(b.size)}  SHA-256 {Short(b.sha256)}" : L.Tr("creator.missing"));
                     if (!string.IsNullOrEmpty(b.importedDiffPath))
-                        EditorGUILayout.LabelField(" ", L.Tr("creator.importedDiff", b.importedDiffPath), EditorStyles.miniLabel);
+                        FpmGui.Info(" ", L.Tr("creator.importedDiff", b.importedDiffPath));
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         GUILayout.FlexibleSpace();
-                        if (GUILayout.Button(L.Tr("creator.importDiff"), GUILayout.Width(170))) ImportDiff(p, b);
-                        if (!string.IsNullOrEmpty(b.importedDiffPath) && GUILayout.Button(L.Tr("creator.clearImported"), GUILayout.Width(110)))
+                        if (FpmGui.Button(L.Tr("creator.importDiff"))) ImportDiff(p, b);
+                        if (!string.IsNullOrEmpty(b.importedDiffPath) && FpmGui.Button(L.Tr("creator.clearImported")))
                         {
                             Undo.RecordObject(p, "Clear imported diff");
                             b.importedDiffPath = b.importedDiffSha256 = "";
@@ -164,22 +183,32 @@ namespace Syebun.FbxPatchManager.Creator.UI
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(L.Tr("creator.addSelected"))) AddBases(p, Selection.objects.Select(AssetDatabase.GetAssetPath).Where(s => !string.IsNullOrEmpty(s) && !AssetDatabase.IsValidFolder(s)));
+                if (GUILayout.Button(L.Tr("creator.addSelected")))
+                    AddBasesChecked(p, Selection.objects.Select(AssetDatabase.GetAssetPath).Where(s => !string.IsNullOrEmpty(s) && !AssetDatabase.IsValidFolder(s)).ToList());
                 if (GUILayout.Button(L.Tr("creator.addFile")))
                 {
-                    var file = EditorUtility.OpenFilePanel(L.Tr("creator.addFile"), "", "");
-                    if (!string.IsNullOrEmpty(file)) AddBases(p, new[] { file });
+                    var file = EditorUtility.OpenFilePanelWithFilters(L.Tr("creator.addFile"), "", TargetFiles.PanelFilters(p.target.type));
+                    if (!string.IsNullOrEmpty(file)) AddBasesChecked(p, new[] { file });
                 }
             }
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("includePreviousOutputs"), new GUIContent(L.Tr("creator.includePrevious")));
             EditorGUILayout.Space();
         }
 
+        /// <summary>元ファイルを足す。出力の設定の種別に合わないファイルは足さず、知らせる。</summary>
+        static void AddBasesChecked(PatchProject p, System.Collections.Generic.IList<string> paths)
+        {
+            var skipped = paths.Where(x => !TargetFiles.Matches(x, p.target.type)).ToList();
+            AddBases(p, paths.Except(skipped));
+            if (skipped.Count > 0) ShowMismatch(skipped, p.target.type);
+        }
+
+        /// <summary>元ファイルを足す（種別に合わないものは足さない）。</summary>
         internal static void AddBases(PatchProject p, System.Collections.Generic.IEnumerable<string> paths)
         {
             Undo.RecordObject(p, "Add base");
             foreach (var path in paths)
             {
+                if (!TargetFiles.Matches(path, p.target.type)) continue;
                 var full = CreatorPaths.Resolve(CreatorPaths.ToStored(path));
                 if (!File.Exists(full)) continue;
                 var stored = CreatorPaths.ToStored(full);
@@ -231,7 +260,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         EditorGUILayout.PropertyField(item.FindPropertyRelative("version"), new GUIContent(L.Tr("creator.version")));
-                        if (info == target) GUILayout.Label(L.Tr("creator.buildTarget"), EditorStyles.miniBoldLabel, GUILayout.Width(80));
+                        if (info == target) GUILayout.Label(L.Tr("creator.buildTarget"), EditorStyles.miniBoldLabel, GUILayout.ExpandWidth(false));
                         if (GUILayout.Button("×", GUILayout.Width(22)))
                         {
                             list.DeleteArrayElementAtIndex(i);
@@ -244,12 +273,12 @@ namespace Syebun.FbxPatchManager.Creator.UI
                     var full = CreatorPaths.Resolve(modified.stringValue);
                     var exists = full != null && File.Exists(full);
                     if (!string.IsNullOrEmpty(modified.stringValue) || info.IsBuilt)
-                        EditorGUILayout.LabelField(" ", exists ? Size(new FileInfo(full).Length) : L.Tr("creator.missing"), EditorStyles.miniLabel);
+                        FpmGui.Info(" ", exists ? Size(new FileInfo(full).Length) : L.Tr("creator.missing"));
                     EditorGUILayout.PropertyField(item.FindPropertyRelative("notes"), new GUIContent(L.Tr("creator.releaseNotes")));
                     if (info.IsBuilt)
                     {
-                        EditorGUILayout.LabelField(L.Tr("creator.built"), $"{info.builtDate}  {Size(info.builtOutputSize)}  SHA-256 {Short(info.builtOutputSha256)}", EditorStyles.miniLabel);
-                        foreach (var d in info.builtDiffs) EditorGUILayout.LabelField(" ", $"{d.label}: {Size(d.size)}", EditorStyles.miniLabel);
+                        FpmGui.Info(L.Tr("creator.built"), $"{info.builtDate}  {Size(info.builtOutputSize)}  SHA-256 {Short(info.builtOutputSha256)}");
+                        foreach (var d in info.builtDiffs) FpmGui.Info(" ", $"{d.label}: {Size(d.size)}");
                     }
                 }
             }
@@ -260,10 +289,14 @@ namespace Syebun.FbxPatchManager.Creator.UI
                 if (GUILayout.Button(L.Tr("creator.addSelectedVersion")))
                 {
                     var selected = Selection.activeObject != null ? AssetDatabase.GetAssetPath(Selection.activeObject) : null;
-                    if (!string.IsNullOrEmpty(selected) && !AssetDatabase.IsValidFolder(selected)) AddVersion(p, selected);
+                    if (!string.IsNullOrEmpty(selected) && !AssetDatabase.IsValidFolder(selected))
+                    {
+                        if (TargetFiles.Matches(selected, p.target.type)) AddVersion(p, selected);
+                        else ShowMismatch(new[] { selected }, p.target.type);
+                    }
                 }
             }
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("includePreviousOutputs"), new GUIContent(L.Tr("creator.includePrevious")));
+            FpmGui.Toggle(serializedObject.FindProperty("includePreviousOutputs"), L.Tr("creator.includePrevious"));
             EditorGUILayout.Space();
         }
 
@@ -306,12 +339,12 @@ namespace Syebun.FbxPatchManager.Creator.UI
             Field("sizeWarningRatio", "creator.sizeWarningRatio");
             Field("buildFolder", "creator.buildFolder");
             if (string.IsNullOrWhiteSpace(p.buildFolder))
-                EditorGUILayout.LabelField(" ", L.Tr("creator.buildFolderDefault", FpmPaths.ToProjectRelative(PatchBuilder.OutputFolder(p))), EditorStyles.miniLabel);
+                FpmGui.Info(" ", L.Tr("creator.buildFolderDefault", FpmPaths.ToProjectRelative(PatchBuilder.OutputFolder(p))));
 
             var creator = FpmServices.Discover<IDiffCreator>().FirstOrDefault(c => c.IsAvailable(out _)) ??
                           FpmServices.Discover<IDiffCreator>().FirstOrDefault();
             if (creator != null && creator.IsAvailable(out var where))
-                EditorGUILayout.LabelField(L.Tr("creator.creatorReady", creator.Name), where, EditorStyles.miniLabel);
+                FpmGui.Info(L.Tr("creator.creatorReady", creator.Name), where);
             else
                 EditorGUILayout.HelpBox(L.Tr("creator.creatorMissing") + (creator != null ? "\n" + WhyNot(creator) : ""), MessageType.Warning);
 
@@ -344,7 +377,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                     if (GUILayout.Button(L.Tr("creator.reveal"))) EditorUtility.RevealInFinder(CreatorPaths.Resolve(p.lastBuildPath));
                 }
             }
-            if (!string.IsNullOrEmpty(p.lastBuildPath)) EditorGUILayout.LabelField(L.Tr("creator.lastBuild"), p.lastBuildPath, EditorStyles.miniLabel);
+            if (!string.IsNullOrEmpty(p.lastBuildPath)) FpmGui.Info(L.Tr("creator.lastBuild"), p.lastBuildPath);
             EditorGUILayout.Space();
         }
 

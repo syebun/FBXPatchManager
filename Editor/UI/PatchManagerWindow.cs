@@ -45,7 +45,9 @@ namespace Syebun.FbxPatchManager.UI
         VisualElement _olderBox;
         Label _olderLabel;
         Button _showAll;
-        bool _loaded;
+        // 再読み込みのときUnityは非公開のフィールドも引き継ぐが、一覧の中身（Entry）は引き継げない。
+        // 「読み込み済み」だけが残って一覧が空にならないよう、引き継がない。
+        [NonSerialized] bool _loaded;
 
         [MenuItem("Tools/FBX Patch Manager/Patch Manager", priority = 100)]
         public static void Open() => Open((IEnumerable<string>)null);
@@ -95,9 +97,12 @@ namespace Syebun.FbxPatchManager.UI
             var split = new TwoPaneSplitView(0, 260, TwoPaneSplitViewOrientation.Horizontal) { style = { flexGrow = 1 } };
             root.Add(split);
 
+            // 名前が長いパッチは折り返して全部見せるため、行の高さは中身に合わせる。
             _list = new ListView(_entries, 38, MakeItem, BindItem)
             {
                 selectionType = SelectionType.Single,
+                virtualizationMethod = CollectionVirtualizationMethod.DynamicHeight,
+                horizontalScrollingEnabled = false,
                 style = { flexGrow = 1, minWidth = 180 },
             };
             _list.selectionChanged += items =>
@@ -112,8 +117,10 @@ namespace Syebun.FbxPatchManager.UI
             _olderLabel = new Label { style = { whiteSpace = WhiteSpace.Normal } };
             var olderHelp = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
             _olderLabel.style.flexGrow = 1;
+            _olderLabel.style.flexShrink = 1;
+            _olderLabel.style.minWidth = 0;
             olderHelp.Add(_olderLabel);
-            olderHelp.Add(new Button(DeleteOlder) { text = L.Tr("manager.deleteOlder") });
+            olderHelp.Add(new Button(DeleteOlder) { text = L.Tr("manager.deleteOlder"), style = { flexShrink = 0 } });
             _olderBox.Add(olderHelp);
             right.Add(_olderBox);
             _panel = new ApplyPanel();
@@ -121,17 +128,64 @@ namespace Syebun.FbxPatchManager.UI
             right.Add(_panel);
             split.Add(right);
 
-            if (!_loaded) EditorApplication.delayCall += () => { if (this != null && !_loaded) Refresh(); };
+            if (!_loaded) ScheduleFirstRefresh();
             else RebuildList();
             if (!string.IsNullOrEmpty(selectedPath)) Select(selectedPath, null);
             else _panel.Reload();
         }
 
+        /// <summary>
+        /// 最初の一覧作成を、Unityの読み込みやコンパイルが終わってから行う（再読み込み直後は検索結果が空になることがあるため）。
+        /// </summary>
+        void ScheduleFirstRefresh(int attempt = 0)
+        {
+            var due = EditorApplication.timeSinceStartup + (attempt == 0 ? 0 : 0.5);
+            EditorApplication.CallbackFunction tick = null;
+            tick = () =>
+            {
+                if (EditorApplication.timeSinceStartup < due) return;
+                EditorApplication.update -= tick;
+                if (this == null) return;
+                if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+                {
+                    ScheduleFirstRefresh(attempt);
+                    return;
+                }
+                Refresh();
+                // 読み込み直後はパッチのアセットがまだ読めず、一覧が空になることがある。少し待って何度か試す。
+                if (_entries.Count == 0 && attempt < 5) ScheduleFirstRefresh(attempt + 1);
+            };
+            EditorApplication.update += tick;
+        }
+
+        void OnEnable() => EditorApplication.projectChanged += OnProjectChanged;
+
+        void OnDisable() => EditorApplication.projectChanged -= OnProjectChanged;
+
+        /// <summary>プロジェクト内の.fbxpatchが増えた・減ったときだけ一覧を作り直す（検出は重いため、ほかの変更では作り直さない）。</summary>
+        void OnProjectChanged()
+        {
+            if (!_loaded || _list == null) return;
+            var now = new HashSet<string>(FindPatchPaths());
+            var shown = new HashSet<string>(_entries.SelectMany(e => new[] { e.Path }.Concat(e.OlderPaths)));
+            if (!now.SetEquals(shown)) RefreshList();
+        }
+
+        static IEnumerable<string> FindPatchPaths() => AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Where(p => p.EndsWith(PatchPackage.Extension, StringComparison.OrdinalIgnoreCase));
+
+        void OnFocus()
+        {
+            // 再読み込みの後などで一覧が空のままなら、作り直す。
+            if (_list != null && _entries.Count == 0 && !EditorApplication.isUpdating && !EditorApplication.isCompiling) RefreshList();
+        }
+
         VisualElement MakeItem()
         {
-            var item = new VisualElement { style = { paddingLeft = 6, paddingTop = 2, justifyContent = Justify.Center } };
-            item.Add(new Label { name = "name", style = { unityFontStyleAndWeight = FontStyle.Bold } });
-            item.Add(new Label { name = "state", style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f) } });
+            var item = new VisualElement { style = { paddingLeft = 6, paddingRight = 4, paddingTop = 3, paddingBottom = 3, justifyContent = Justify.Center } };
+            item.Add(new Label { name = "name", style = { unityFontStyleAndWeight = FontStyle.Bold, whiteSpace = WhiteSpace.Normal } });
+            item.Add(new Label { name = "state", style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f), whiteSpace = WhiteSpace.Normal } });
             return item;
         }
 
@@ -175,9 +229,7 @@ namespace Syebun.FbxPatchManager.UI
         {
             _loaded = true;
             _entries.Clear();
-            var assets = AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))
-                .Select(AssetDatabase.GUIDToAssetPath)
-                .Where(p => p.EndsWith(PatchPackage.Extension, StringComparison.OrdinalIgnoreCase))
+            var assets = FindPatchPaths()
                 .Select(p => (path: p, asset: AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(p)))
                 .Where(x => x.asset != null)
                 .ToList();

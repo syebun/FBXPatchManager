@@ -22,8 +22,6 @@ namespace Syebun.FbxPatchManager.Creator
         /// 適用記録や更新の判定に使うため、配布後に表示名を変えると別のパッチとして扱われる。
         /// </summary>
         public string Id => (displayName ?? "").Trim();
-
-        [Header("Basic")]
         /// <summary>表示名。パッチのIDを兼ねる（Id）。</summary>
         public string displayName = "";
         /// <summary>旧形式のID（0.4.0まで）。旧形式の保管ファイルを探すためだけに読む。</summary>
@@ -36,19 +34,11 @@ namespace Syebun.FbxPatchManager.Creator
         public string defaultOutputFolder = "";
         public TextAsset readme;
         public List<ProductInfo> requiredProducts = new List<ProductInfo>();
-
-        [Header("Target")]
         public TargetInfo target = new TargetInfo();
-
-        [Header("Original files (bases)")]
         public List<BaseInfo> bases = new List<BaseInfo>();
-
-        [Header("Versions (modified files)")]
         public List<VersionInfo> versions = new List<VersionInfo>();
         /// <summary>古い版の改変FBXもベースに含める（旧版からの更新用差分を作る）。</summary>
         public bool includePreviousOutputs = true;
-
-        [Header("Build")]
         /// <summary>ビルドする版。空なら最新版。</summary>
         public string buildVersion = "";
         public string hdiffOptions = DefaultOptions;

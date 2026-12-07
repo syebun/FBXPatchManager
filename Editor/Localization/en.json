@@ -48,7 +48,7 @@
   "inspector.version": "Version",
   "inspector.author": "Author",
   "inspector.bases": "Supported originals",
-  "inspector.openWizard": "Open Apply Wizard",
+  "inspector.openWizard": "Open in Patch Manager",
   "settings.language": "Language",
   "settings.language.auto": "Auto",
   "settings.autoOpen": "Open the Patch Manager on import",
@@ -271,5 +271,7 @@
   "manager.selectPatchHint": "Select a patch in the list on the left to show its apply view here.",
   "manager.invalid": "Unreadable package",
   "manager.error": "Detection failed",
-  "manager.hasOlder": "(older versions)"
+  "manager.hasOlder": "(older versions)",
+  "creator.typeMismatch": "These files do not match the output type ({0}) and cannot be used.\n{1}",
+  "creator.typeMismatchExisting": "This file does not match the output type ({0}). Specify a file of that type."
 }

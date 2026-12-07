@@ -48,7 +48,7 @@
   "inspector.version": "バージョン",
   "inspector.author": "作者",
   "inspector.bases": "対応する元ファイル",
-  "inspector.openWizard": "適用ウィザードを開く",
+  "inspector.openWizard": "パッチ管理で開く",
   "settings.language": "言語",
   "settings.language.auto": "自動",
   "settings.autoOpen": "インポート時にパッチ管理ウィンドウを開く",
@@ -271,5 +271,7 @@
   "manager.selectPatchHint": "左の一覧からパッチを選ぶと、ここに適用画面が表示されます。",
   "manager.invalid": "読み込めないパッケージ",
   "manager.error": "検出できませんでした",
-  "manager.hasOlder": "（古い版あり）"
+  "manager.hasOlder": "（古い版あり）",
+  "creator.typeMismatch": "出力の設定の種別（{0}）に合わないため、指定できません。\n{1}",
+  "creator.typeMismatchExisting": "出力の設定の種別（{0}）に合わないファイルです。種別に合うファイルを指定し直してください。"
 }
