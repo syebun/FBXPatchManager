@@ -10,9 +10,11 @@ namespace Syebun.FbxPatchManager.Applying
     public static class BackupStore
     {
         /// <returns>プロジェクトからの相対パス</returns>
-        public static string Backup(string assetPath, string patchId, string expectedSha256)
+        /// <param name="subDirectory">同じ名前のファイルを並べて控えるときの下位フォルダ（省略可）</param>
+        public static string Backup(string assetPath, string patchId, string expectedSha256, string subDirectory = null)
         {
             var dir = Path.Combine(FpmPaths.BackupRoot, FpmPaths.Sanitize(patchId), DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            if (!string.IsNullOrEmpty(subDirectory)) dir = Path.Combine(dir, subDirectory);
             Directory.CreateDirectory(dir);
             var destination = Path.Combine(dir, Path.GetFileName(assetPath));
             try

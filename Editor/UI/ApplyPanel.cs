@@ -49,6 +49,7 @@ namespace Syebun.FbxPatchManager.UI
         VisualElement _prefabSection;
         Label _prefabNote;
         Toggle _generatePrefabs;
+        Toggle _assignMaterials;
         VisualElement _prefabList;
         VisualElement _prefabOptions;
         DropdownField _matching;
@@ -131,6 +132,8 @@ namespace Syebun.FbxPatchManager.UI
             {
                 if (_model == null || e.newValue < 0) return;
                 _model.Mode = ModeValues[e.newValue];
+                // 上書きと別ファイル出力で、候補を探す元ファイルが違うことがあるため探し直す。
+                _model.LoadPrefabCandidates();
                 RefreshView();
             });
             body.Add(_mode);
@@ -162,6 +165,14 @@ namespace Syebun.FbxPatchManager.UI
                 RefreshView();
             });
             _prefabSection.Add(_generatePrefabs);
+            _assignMaterials = new Toggle(L.Tr("wizard.prefab.assignMaterials"));
+            _assignMaterials.RegisterValueChangedCallback(e =>
+            {
+                if (_model == null) return;
+                _model.AssignMaterialsOnOverwrite = e.newValue;
+                RefreshView();
+            });
+            _prefabSection.Add(_assignMaterials);
             _prefabList = new VisualElement { style = { marginLeft = 16 } };
             _prefabSection.Add(_prefabList);
             _prefabOptions = new VisualElement { style = { marginLeft = 16 } };
@@ -326,14 +337,26 @@ namespace Syebun.FbxPatchManager.UI
             }
             _prefabSection.style.display = DisplayStyle.Flex;
             var separate = _model.Mode == ApplyModes.Separate;
+            // 上書きでは生成しないが、配布者がマテリアルの差し替えを指定していれば、元のPrefabのマテリアルだけ差し替えられる。
+            var overwriteMaterials = !separate && _model.HasMaterialMap;
             _prefabNote.text = separate
                 ? (_model.PrefabCandidates.Count == 0 ? L.Tr("wizard.prefab.none") : L.Tr("wizard.prefab.hint"))
-                : L.Tr("wizard.prefab.overwriteNote");
+                : overwriteMaterials
+                    ? (_model.PrefabCandidates.Count == 0 ? L.Tr("wizard.prefab.none") : L.Tr("wizard.prefab.overwriteMaterialNote"))
+                    : L.Tr("wizard.prefab.overwriteNote");
             _generatePrefabs.style.display = separate ? DisplayStyle.Flex : DisplayStyle.None;
             _generatePrefabs.SetValueWithoutNotify(_model.GeneratePrefabs);
-            var showList = separate && _model.GeneratePrefabs || _model.CanGeneratePrefabsOnly;
+            _assignMaterials.style.display = overwriteMaterials ? DisplayStyle.Flex : DisplayStyle.None;
+            _assignMaterials.SetValueWithoutNotify(_model.AssignMaterialsOnOverwrite);
+            var showMaterialList = overwriteMaterials && _model.AssignMaterialsOnOverwrite;
+            var showList = separate && _model.GeneratePrefabs || _model.CanGeneratePrefabsOnly || showMaterialList;
             _prefabList.style.display = showList ? DisplayStyle.Flex : DisplayStyle.None;
             _prefabOptions.style.display = showList ? DisplayStyle.Flex : DisplayStyle.None;
+            // 生成の設定は、上書きのマテリアル差し替えでは使わない。
+            var generation = separate ? DisplayStyle.Flex : DisplayStyle.None;
+            _matching.style.display = generation;
+            _keepChain.style.display = generation;
+            _clearBlueprint.style.display = generation;
 
             _prefabList.Clear();
             foreach (var candidate in _model.PrefabCandidates)
@@ -409,6 +432,8 @@ namespace Syebun.FbxPatchManager.UI
                 : L.Tr("confirm.separate", request.Source.File.AssetPath, output);
             if (_model.WillGeneratePrefabs)
                 message += "\n\n" + L.Tr("confirm.prefabs", _model.PrefabCandidates.Count(c => c.Selected));
+            if (request.Mode == ApplyModes.Overwrite && _model.WillAssignMaterials)
+                message += "\n\n" + L.Tr("confirm.assignMaterials", _model.PrefabCandidates.Count(c => c.Selected));
             if (_model.Status?.State == TargetState.UnknownContent && request.Mode == ApplyModes.Overwrite)
                 message += "\n\n" + L.Tr("warning.W02");
             if (!EditorUtility.DisplayDialog(L.Tr("confirm.title"), message, L.Tr("confirm.ok"), L.Tr("confirm.cancel")))
@@ -467,10 +492,13 @@ namespace Syebun.FbxPatchManager.UI
             if (!ConfirmRevert(record)) return;
             try
             {
-                FpmServices.CreateApplyService().Revert(record);
+                var skipped = FpmServices.CreateApplyService().Revert(record);
                 Reload();
                 Changed?.Invoke();
-                ShowResult(L.Tr("result.reverted", record.OutputPath), HelpBoxMessageType.Info);
+                if (skipped.Count > 0)
+                    ShowResult(L.Tr("result.reverted", record.OutputPath) + "\n" + L.Tr("result.revertSkipped", string.Join("\n", skipped)), HelpBoxMessageType.Warning);
+                else
+                    ShowResult(L.Tr("result.reverted", record.OutputPath), HelpBoxMessageType.Info);
             }
             catch (FpmException e)
             {
@@ -484,6 +512,8 @@ namespace Syebun.FbxPatchManager.UI
             var message = record.Mode == ApplyModes.Overwrite
                 ? L.Tr("confirm.revertOverwrite", record.OutputPath, record.BackupPath)
                 : L.Tr("confirm.revertSeparate", string.Join("\n", new[] { record.OutputPath }.Concat(record.GeneratedPrefabPaths)));
+            if (record.Mode == ApplyModes.Overwrite && record.MaterialPrefabs != null && record.MaterialPrefabs.Count > 0)
+                message += "\n\n" + L.Tr("confirm.revertMaterialPrefabs", string.Join("\n", record.MaterialPrefabs.Select(p => p.Path)));
             return EditorUtility.DisplayDialog(L.Tr("confirm.title"), message, L.Tr("confirm.ok"), L.Tr("confirm.cancel"));
         }
 

@@ -195,6 +195,14 @@ namespace Syebun.FbxPatchManager.Creator.Building
             if (modified == null || !File.Exists(modified)) errors.Add(L.Tr("build.missingModified", $"v{v.version}: {v.modifiedPath}"));
             if (p.target.type != TargetTypes.Fbx && p.target.type != TargetTypes.Texture) errors.Add("target.type");
             if (!string.IsNullOrWhiteSpace(p.readmeUrl) && !WebLink.IsSafe(p.readmeUrl)) errors.Add(L.Tr("build.invalidReadmeUrl", p.readmeUrl.Trim()));
+            for (var i = 0; i < p.target.materialMap.Count; i++)
+            {
+                var m = p.target.materialMap[i];
+                if (m == null) continue;
+                if (m.material == null || !AssetDatabase.Contains(m.material)) errors.Add(L.Tr("build.materialMissing", i + 1));
+                if (string.IsNullOrWhiteSpace(m.rendererPath) && string.IsNullOrWhiteSpace(m.sourceMaterial)) errors.Add(L.Tr("build.materialNoTarget", i + 1));
+                if (m.slot >= 0 && string.IsNullOrWhiteSpace(m.rendererPath)) errors.Add(L.Tr("build.materialSlotNeedsRenderer", i + 1));
+            }
             if (errors.Count > 0) throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", string.Join(", ", errors)));
         }
 
@@ -352,6 +360,30 @@ namespace Syebun.FbxPatchManager.Creator.Building
             return new BaseHints { Path = path, FileName = name };
         }
 
+        /// <summary>マテリアルの指定をマニフェストの形にする。マテリアルはGUID・パス・名前で持つ。</summary>
+        static List<MaterialAssignment> MaterialMap(List<MaterialSlotInfo> slots)
+        {
+            var result = new List<MaterialAssignment>();
+            foreach (var m in slots)
+            {
+                if (m == null) continue;
+                var path = m.material != null ? AssetDatabase.GetAssetPath(m.material) : null;
+                result.Add(new MaterialAssignment
+                {
+                    RendererPath = string.IsNullOrWhiteSpace(m.rendererPath) ? null : m.rendererPath.Trim().Replace('\\', '/').Trim('/'),
+                    Slot = m.slot >= 0 ? m.slot : (int?)null,
+                    SourceMaterial = string.IsNullOrWhiteSpace(m.sourceMaterial) ? null : m.sourceMaterial.Trim(),
+                    Material = new MaterialReference
+                    {
+                        Guid = string.IsNullOrEmpty(path) ? null : AssetDatabase.AssetPathToGUID(path),
+                        Path = string.IsNullOrEmpty(path) ? null : path,
+                        Name = m.material != null ? m.material.name : null,
+                    },
+                });
+            }
+            return result;
+        }
+
         static PatchManifest BuildManifest(PatchProject p, VersionInfo v, string modified, long size, string sha, List<PatchBase> bases, List<OlderVersion> older)
         {
             var target = new PatchTarget
@@ -378,13 +410,14 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 }
             }
             var t = p.target;
-            if (p.target.type == TargetTypes.Fbx && (t.sourcePrefabPaths.Count > 0 || t.renameMap.Count > 0 || t.nameRule != PrefabNameRuleDefault))
+            if (p.target.type == TargetTypes.Fbx && (t.sourcePrefabPaths.Count > 0 || t.renameMap.Count > 0 || t.materialMap.Count > 0 || t.nameRule != PrefabNameRuleDefault))
             {
                 target.Prefab = new PrefabRule
                 {
                     SourcePrefabPaths = t.sourcePrefabPaths.Where(s => !string.IsNullOrWhiteSpace(s)).ToList(),
                     NameRule = string.IsNullOrWhiteSpace(t.nameRule) ? null : t.nameRule,
                     RenameMap = t.renameMap.Where(r => !string.IsNullOrWhiteSpace(r.from)).Select(r => new RenameEntry { From = r.from, To = r.to }).ToList(),
+                    MaterialMap = MaterialMap(t.materialMap),
                 };
             }
 

@@ -100,6 +100,8 @@ namespace Syebun.FbxPatchManager.Applying
                         OutputPath = outcome.OutputAssetPath,
                         OutputGuid = outcome.OutputGuid,
                         BackupPath = outcome.BackupPath ?? FindPreviousBackup(request, outcome.OutputAssetPath),
+                        // 上書きで前回マテリアルを差し替えたPrefabのバックアップは、元に戻せるよう引き継ぐ。
+                        MaterialPrefabs = request.Mode == ApplyModes.Overwrite ? FindPreviousMaterialPrefabs(request, outcome.OutputAssetPath) : new List<PrefabBackup>(),
                         AppliedAt = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
                         ToolVersion = ToolInfo.Version,
                     });
@@ -243,6 +245,13 @@ namespace Syebun.FbxPatchManager.Applying
             return previous?.BaseSha256 ?? usedBase.Sha256;
         }
 
+        List<PrefabBackup> FindPreviousMaterialPrefabs(ApplyRequest request, string outputPath)
+        {
+            var previous = _records.FindAll(request.Manifest.Id, request.Target.Key)
+                .LastOrDefault(r => string.Equals(r.OutputPath, outputPath, StringComparison.OrdinalIgnoreCase));
+            return previous?.MaterialPrefabs?.ToList() ?? new List<PrefabBackup>();
+        }
+
         string FindPreviousBackup(ApplyRequest request, string outputPath)
         {
             var previous = _records.FindAll(request.Manifest.Id, request.Target.Key)
@@ -254,12 +263,18 @@ namespace Syebun.FbxPatchManager.Applying
         /// 元に戻す（内部設計書7.4）。上書きはバックアップから中身を戻し、別ファイルは出力を削除する。
         /// 削除の確認は呼び出し側（画面）で行う。
         /// </summary>
-        public void Revert(ApplyRecord record)
+        /// <returns>
+        /// 戻さなかったPrefab（上書きでマテリアルを差し替えた後に、利用者が変えていたもの）。
+        /// </returns>
+        public List<string> Revert(ApplyRecord record)
         {
+            var skipped = new List<string>();
             if (record.Mode == ApplyModes.Overwrite)
             {
                 if (string.IsNullOrEmpty(record.BackupPath))
                     throw new FpmException(FpmErrorCode.E06FileAccess, "no backup for " + record.OutputPath);
+                // マテリアルを差し替えたPrefabを先に戻し、FBXは最後に戻す。
+                skipped.AddRange(Prefabs.OverwriteMaterialService.Restore(record.MaterialPrefabs));
                 BackupStore.Restore(record.BackupPath, record.OutputPath, record.BaseSha256);
                 AssetDatabase.ImportAsset(record.OutputPath, ImportAssetOptions.ForceUpdate);
             }
@@ -276,6 +291,7 @@ namespace Syebun.FbxPatchManager.Applying
             }
             _records.Remove(record);
             FpmLog.Info($"reverted: {record.PatchId} {record.OutputPath}");
+            return skipped;
         }
 
         static string ResolvePath(string path) => Path.IsPathRooted(path) ? path : FpmPaths.ToFull(path);

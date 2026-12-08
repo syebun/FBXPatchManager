@@ -160,6 +160,8 @@ namespace Syebun.FbxPatchManager.Creator
         public List<string> sourcePrefabPaths = new List<string>();
         public string nameRule = "{SourcePrefab}_{PatchName}";
         public List<RenameInfo> renameMap = new List<RenameInfo>();
+        /// <summary>生成するPrefabのマテリアルスロットに設定するマテリアル。</summary>
+        public List<MaterialSlotInfo> materialMap = new List<MaterialSlotInfo>();
 
         // 0.2.0までの改変ファイル。PatchProjectの読み込み時に versions へ移す。
         [UnityEngine.Serialization.FormerlySerializedAs("modifiedPath"), SerializeField, HideInInspector]
@@ -171,6 +173,22 @@ namespace Syebun.FbxPatchManager.Creator
     {
         public string from = "";
         public string to = "";
+    }
+
+    /// <summary>
+    /// マテリアルスロットの差し替え。レンダラーのパス（FBXのルートから）とスロット番号、またはFBXのマテリアル名で対象を選ぶ。
+    /// マテリアルは利用者のプロジェクトにもあるもの（元アバターのマテリアルや、別途配布するもの）を指定する。
+    /// </summary>
+    [Serializable]
+    public sealed class MaterialSlotInfo
+    {
+        /// <summary>FBXのルートからのレンダラーのパス。空ならすべてのレンダラー。</summary>
+        public string rendererPath = "";
+        /// <summary>スロット番号。-1ならそのレンダラーのすべてのスロット。</summary>
+        public int slot = -1;
+        /// <summary>出力FBXがそのスロットに付けているマテリアルの名前。空なら名前で絞らない。</summary>
+        public string sourceMaterial = "";
+        public Material material;
     }
 
     /// <summary>元FBX（ベース）の1つの版。</summary>

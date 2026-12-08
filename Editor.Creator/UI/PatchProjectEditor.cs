@@ -331,6 +331,8 @@ namespace Syebun.FbxPatchManager.Creator.UI
             }
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target.nameRule"), new GUIContent(L.Tr("creator.nameRule")));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target.renameMap"), new GUIContent(L.Tr("creator.renameMap")), true);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("target.materialMap"), new GUIContent(L.Tr("creator.materialMap")), true);
+            FpmGui.Text(L.Tr("creator.materialMapHint"), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
         }
 

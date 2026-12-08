@@ -136,5 +136,33 @@ namespace Syebun.FbxPatchManager.Tests
             var back = ManifestSerializer.Deserialize(ManifestSerializer.Serialize(m));
             Assert.IsNull(WebLink.Normalize(back.ReadmeUrl));
         }
+    
+        [Test]
+        public void MaterialMap_RoundTripsAndValidates()
+        {
+            var m = Valid();
+            m.Target.Prefab = new PrefabRule();
+            m.Target.Prefab.MaterialMap.Add(new MaterialAssignment { RendererPath = "Body", Slot = 2, Material = new MaterialReference { Guid = "abc", Path = "Assets/A.mat", Name = "A" } });
+            m.Target.Prefab.MaterialMap.Add(new MaterialAssignment { SourceMaterial = "Hair", Material = new MaterialReference { Path = "Assets/B.mat" } });
+            var back = ManifestSerializer.Deserialize(ManifestSerializer.Serialize(m));
+            Assert.AreEqual(2, back.Target.Prefab.MaterialMap.Count);
+            Assert.AreEqual(2, back.Target.Prefab.MaterialMap[0].Slot);
+            Assert.IsNull(back.Target.Prefab.MaterialMap[1].Slot);
+            Assert.AreEqual("Hair", back.Target.Prefab.MaterialMap[1].SourceMaterial);
+        }
+
+        [TestCase(null, 0, "Hair", "Assets/A.mat")]       // slotにはrendererPathが要る
+        [TestCase(null, null, null, "Assets/A.mat")]      // 対象がない
+        [TestCase("Body", -1, null, "Assets/A.mat")]      // slotは0以上
+        [TestCase("Body", null, null, null)]              // マテリアルがない
+        [TestCase("Body", null, null, "C:/A.mat")]        // プロジェクト外のパス
+        public void MaterialMap_InvalidIsRejected(string renderer, int? slot, string source, string path)
+        {
+            var m = Valid();
+            m.Target.Prefab = new PrefabRule();
+            m.Target.Prefab.MaterialMap.Add(new MaterialAssignment { RendererPath = renderer, Slot = slot, SourceMaterial = source, Material = path == null ? null : new MaterialReference { Path = path } });
+            var e = Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+            Assert.AreEqual(FpmErrorCode.E07ManifestInvalid, e.Code);
+        }
     }
 }

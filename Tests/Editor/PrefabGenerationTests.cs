@@ -265,6 +265,169 @@ namespace Syebun.FbxPatchManager.Tests
             Debug.Log("[FPM test] unpacked report\n" + report.ToText());
         }
 
+        Material CreateMaterial(string name)
+        {
+            var path = _assets.Path_(name + ".mat");
+            AssetDatabase.CreateAsset(new Material(Shader.Find("Standard")), path);
+            return AssetDatabase.LoadAssetAtPath<Material>(path);
+        }
+
+        static MaterialReference Ref(Material m) => new MaterialReference
+        {
+            Guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(m)),
+            Path = AssetDatabase.GetAssetPath(m),
+            Name = m.name,
+        };
+
+        /// <summary>出力FBXにあり、元FBXにも同じパスである、_rendererPath以外のレンダラー（なければnull）。</summary>
+        string OtherRendererPath()
+        {
+            var originalModel = AssetDatabase.LoadAssetAtPath<GameObject>(_original);
+            var outputModel = AssetDatabase.LoadAssetAtPath<GameObject>(_output);
+            return outputModel.GetComponentsInChildren<Renderer>(true)
+                .Select(r => HierarchyPaths.Of(r.transform, outputModel.transform))
+                .FirstOrDefault(p => p != _rendererPath && HierarchyPaths.Find(originalModel.transform, p) != null &&
+                                     HierarchyPaths.Find(outputModel.transform, p).GetComponent<Renderer>().sharedMaterials.FirstOrDefault() != null);
+        }
+
+        /// <summary>
+        /// 配布者のマテリアル指定（prefab.materialMap）。パスと番号・FBXのマテリアル名のどちらでも当たり、
+        /// 利用者が元Prefabで変えていたスロットは変えない。当たらない行はレポートに載る。
+        /// </summary>
+        [Test]
+        public void MaterialMap_AssignsAndKeepsUserChanges()
+        {
+            var other = OtherRendererPath();
+            if (other == null) Assert.Ignore("needs two renderers with materials");
+            var user = CreateMaterial("FPM_User");
+            var byPath = CreateMaterial("FPM_ByPath");
+            var byName = CreateMaterial("FPM_ByName");
+            var outputModel = AssetDatabase.LoadAssetAtPath<GameObject>(_output);
+            var otherDefault = HierarchyPaths.Find(outputModel.transform, other).GetComponent<Renderer>().sharedMaterials[0];
+
+            var source = SaveVariantOfOriginal("Materials", go =>
+            {
+                var r = HierarchyPaths.Find(go.transform, _rendererPath).GetComponent<Renderer>();
+                var mats = r.sharedMaterials;
+                mats[0] = user;
+                r.sharedMaterials = mats;
+            });
+            var request = Request(source);
+            request.MaterialMap.Add(new MaterialAssignment { RendererPath = _rendererPath, Slot = 0, Material = Ref(byPath) });
+            request.MaterialMap.Add(new MaterialAssignment { RendererPath = other, SourceMaterial = otherDefault.name, Material = new MaterialReference { Path = AssetDatabase.GetAssetPath(byName) } });
+            request.MaterialMap.Add(new MaterialAssignment { RendererPath = "FPM/NoSuchRenderer", Material = Ref(byPath) });
+
+            var report = PrefabGenerationService.CreateDefault().Generate(request).Single();
+            Assert.IsTrue(report.Succeeded, report.Error);
+            var generated = AssetDatabase.LoadAssetAtPath<GameObject>(report.GeneratedPrefabPath);
+            Assert.AreEqual(user, HierarchyPaths.Find(generated.transform, _rendererPath).GetComponent<Renderer>().sharedMaterials[0], "user's change is kept");
+            var otherMaterials = HierarchyPaths.Find(generated.transform, other).GetComponent<Renderer>().sharedMaterials;
+            Assert.AreEqual(byName, otherMaterials[0], "assigned by FBX material name");
+            Assert.IsTrue(report.Notes.Any(n => n.Contains("FPM_ByPath") && n.Contains(_rendererPath)), "kept note");
+            Assert.IsTrue(report.Notes.Any(n => n.Contains("FPM/NoSuchRenderer")), "unmatched note");
+            AssertNoOriginalReference(report.GeneratedPrefabPath);
+            Debug.Log("[FPM test] material report\n" + report.ToText());
+        }
+
+        /// <summary>
+        /// 上書き適用のマテリアル差し替え（OverwriteMaterialService）。元のPrefabを書き換え、利用者が変えていたスロットは残し、
+        /// 元に戻すでPrefabが差し替え前に戻る。差し替え後に変えられたPrefabは戻さない。
+        /// </summary>
+        [Test]
+        public void OverwriteMaterials_AssignsInPlaceAndRestores()
+        {
+            var other = OtherRendererPath();
+            if (other == null) Assert.Ignore("needs two renderers with materials");
+            const string patchId = "fpm-test-overwrite-materials";
+            var backupDir = Path.Combine(Services.FpmPaths.BackupRoot, patchId);
+            try
+            {
+                // 上書きされる元FBX（テスト用の複製）と、それを参照するPrefab。
+                var fbx = _assets.Path_("overwrite_target.fbx");
+                ImporterSettingsCloner.WriteClonedMeta(_original, fbx);
+                File.Copy(FpmPathsFull(_original), FpmPathsFull(fbx));
+                AssetDatabase.ImportAsset(fbx, ImportAssetOptions.ForceSynchronousImport);
+                var user = CreateMaterial("FPM_OwUser");
+                var assigned = CreateMaterial("FPM_OwAssigned");
+                string MakeVariant(string name, bool userChange)
+                {
+                    using (var scene = new TemporaryScene())
+                    {
+                        var go = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(fbx), scene.Scene);
+                        if (userChange)
+                        {
+                            var r = HierarchyPaths.Find(go.transform, _rendererPath).GetComponent<Renderer>();
+                            var mats = r.sharedMaterials;
+                            mats[0] = user;
+                            r.sharedMaterials = mats;
+                        }
+                        var path = _assets.Path_(name + ".prefab");
+                        PrefabUtility.SaveAsPrefabAsset(go, path);
+                        Object.DestroyImmediate(go);
+                        return path;
+                    }
+                }
+                var prefab = MakeVariant("OwVariant", true);
+                var later = MakeVariant("OwLater", false);
+                var map = new[]
+                {
+                    new MaterialAssignment { RendererPath = _rendererPath, Slot = 0, Material = Ref(assigned) },
+                    new MaterialAssignment { RendererPath = other, Slot = 0, Material = Ref(assigned) },
+                };
+
+                var snapshot = OverwriteMaterialService.Prepare(fbx, new[] { prefab, later });
+                File.Copy(FpmPathsFull(_output), FpmPathsFull(fbx), true);
+                AssetDatabase.ImportAsset(fbx, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                var result = OverwriteMaterialService.Apply(snapshot, new PatchManifest { Id = patchId }, map, null);
+
+                Assert.AreEqual(2, result.Backups.Count, "both prefabs changed");
+                Assert.IsTrue(result.Reports.All(r => r.Succeeded), string.Join("\n", result.Reports.Select(r => r.ToText())));
+                var root = AssetDatabase.LoadAssetAtPath<GameObject>(prefab);
+                Assert.AreEqual(user, HierarchyPaths.Find(root.transform, _rendererPath).GetComponent<Renderer>().sharedMaterials[0], "user's change is kept");
+                Assert.AreEqual(assigned, HierarchyPaths.Find(root.transform, other).GetComponent<Renderer>().sharedMaterials[0], "assigned");
+                Debug.Log("[FPM test] overwrite material report\n" + string.Join("\n", result.Reports.Select(r => r.ToText())));
+
+                // 片方は差し替えた後で変える → 元に戻すで戻さない。
+                var laterRoot = PrefabUtility.LoadPrefabContents(later);
+                laterRoot.AddComponent<BoxCollider>();
+                PrefabUtility.SaveAsPrefabAsset(laterRoot, later);
+                PrefabUtility.UnloadPrefabContents(laterRoot);
+
+                var skipped = OverwriteMaterialService.Restore(result.Backups);
+                CollectionAssert.AreEqual(new[] { later }, skipped);
+                root = AssetDatabase.LoadAssetAtPath<GameObject>(prefab);
+                var outputDefault = HierarchyPaths.Find(AssetDatabase.LoadAssetAtPath<GameObject>(fbx).transform, other).GetComponent<Renderer>().sharedMaterials[0];
+                Assert.AreEqual(outputDefault, HierarchyPaths.Find(root.transform, other).GetComponent<Renderer>().sharedMaterials[0], "restored");
+                Assert.AreEqual(user, HierarchyPaths.Find(root.transform, _rendererPath).GetComponent<Renderer>().sharedMaterials[0]);
+                Assert.AreEqual(assigned, HierarchyPaths.Find(AssetDatabase.LoadAssetAtPath<GameObject>(later).transform, other).GetComponent<Renderer>().sharedMaterials[0], "not restored");
+            }
+            finally
+            {
+                if (Directory.Exists(backupDir)) Directory.Delete(backupDir, true);
+            }
+        }
+
+        /// <summary>指定のマテリアルがプロジェクトになければ、スロットは変えずにW08を出す。</summary>
+        [Test]
+        public void MaterialMap_MissingMaterialWarns()
+        {
+            var source = SaveVariantOfOriginal("MissingMaterial", go => { });
+            var request = Request(source);
+            request.MaterialMap.Add(new MaterialAssignment
+            {
+                RendererPath = _rendererPath,
+                Slot = 0,
+                Material = new MaterialReference { Guid = "0123456789abcdef0123456789abcdef", Path = "Assets/FPM_NoSuch/none.mat", Name = "FPM_NoSuchMaterial_xyz" },
+            });
+            var expected = AssetDatabase.LoadAssetAtPath<GameObject>(_output);
+            var before = HierarchyPaths.Find(expected.transform, _rendererPath).GetComponent<Renderer>().sharedMaterials[0];
+            var report = PrefabGenerationService.CreateDefault().Generate(request).Single();
+            Assert.IsTrue(report.Succeeded, report.Error);
+            Assert.IsTrue(report.Warnings.Any(w => w.Code == Core.FpmWarningCode.W08MaterialNotFound), "W08");
+            var generated = AssetDatabase.LoadAssetAtPath<GameObject>(report.GeneratedPrefabPath);
+            Assert.AreEqual(before, HierarchyPaths.Find(generated.transform, _rendererPath).GetComponent<Renderer>().sharedMaterials[0]);
+        }
+
         [Test]
         public void RenameMap_IsAppliedBeforeMatching()
         {

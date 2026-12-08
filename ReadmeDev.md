@@ -70,3 +70,5 @@ FBXやテクスチャを右クリックして `FBX Patch Manager > Find Patches 
   "prefab": { "original": "Assets/.../body.fbx", "outputCase": "orig->v2.0" }
 }
 ```
+
+ツールの版は `package.json` の `"version"` だけで管理します。`ToolInfo.Version` は、エディタの起動時（スクリプトの再読み込みごと）にPackageManagerの情報から設定され、それより前に使われたときはプロジェクトの `Packages/` と `Library/PackageCache/` から `package.json` を探して読みます。版を上げるときは `package.json` と `CHANGELOG.md` を書き換えてください。

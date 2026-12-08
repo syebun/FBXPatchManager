@@ -39,7 +39,7 @@ namespace Syebun.FbxPatchManager.Core.Manifest
             if (m.FormatVersion < ToolInfo.MinSupportedFormatVersion || m.FormatVersion > ToolInfo.MaxSupportedFormatVersion)
                 throw new FpmException(FpmErrorCode.E07ManifestInvalid, "unsupported formatVersion: " + m.FormatVersion);
 
-            if (SemVer.TryParse(m.MinToolVersion, out var min) && SemVer.TryParse(ToolInfo.Version, out var current) &&
+            if (ToolInfo.IsVersionKnown && SemVer.TryParse(m.MinToolVersion, out var min) && SemVer.TryParse(ToolInfo.Version, out var current) &&
                 current.CompareTo(min) < 0)
                 throw new FpmException(FpmErrorCode.E05ToolTooOld, $"requires {m.MinToolVersion}, current {ToolInfo.Version}");
 
@@ -79,6 +79,9 @@ namespace Syebun.FbxPatchManager.Core.Manifest
             Require(errors, t.Output != null && !string.IsNullOrWhiteSpace(t.Output.FileName), name + ": output.fileName is required");
             Require(errors, t.Output != null && IsSafeFileName(t.Output.FileName), name + ": output.fileName is not a safe file name");
             Require(errors, t.Output != null && Sha256Hasher.IsValidHex(t.Output.Sha256), name + ": output.sha256 is invalid");
+            if (t.Prefab?.MaterialMap != null)
+                for (var i = 0; i < t.Prefab.MaterialMap.Count; i++)
+                    ValidateMaterialAssignment(errors, $"{name} materialMap[{i}]", t.Prefab.MaterialMap[i]);
             Require(errors, t.Bases != null && t.Bases.Count > 0, name + ": bases is empty");
             if (t.Bases == null) return;
             foreach (var b in t.Bases)
@@ -90,6 +93,23 @@ namespace Syebun.FbxPatchManager.Core.Manifest
                 Require(errors, b.Diff != null && IsSafeEntryPath(b.Diff.Path), bn + ": diff.path is invalid");
                 Require(errors, b.Diff != null && Sha256Hasher.IsValidHex(b.Diff.Sha256), bn + ": diff.sha256 is invalid");
             }
+        }
+
+        static void ValidateMaterialAssignment(List<string> errors, string name, MaterialAssignment a)
+        {
+            if (a == null)
+            {
+                errors.Add(name + " is null");
+                return;
+            }
+            Require(errors, !string.IsNullOrWhiteSpace(a.RendererPath) || !string.IsNullOrWhiteSpace(a.SourceMaterial),
+                name + ": rendererPath or sourceMaterial is required");
+            Require(errors, a.Slot == null || (a.Slot >= 0 && !string.IsNullOrWhiteSpace(a.RendererPath)),
+                name + ": slot must be >= 0 and needs rendererPath");
+            Require(errors, a.Material != null && (!string.IsNullOrWhiteSpace(a.Material.Guid) || !string.IsNullOrWhiteSpace(a.Material.Path)),
+                name + ": material.guid or material.path is required");
+            Require(errors, a.Material?.Path == null || a.Material.Path.Replace('\\', '/').StartsWith("Assets/", System.StringComparison.Ordinal) || a.Material.Path.Replace('\\', '/').StartsWith("Packages/", System.StringComparison.Ordinal),
+                name + ": material.path must start with Assets/ or Packages/");
         }
 
         /// <summary>パッケージ内のパスとして安全か（絶対パス・上位ディレクトリ参照・バックスラッシュを拒否）。</summary>

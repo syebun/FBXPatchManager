@@ -103,7 +103,7 @@ namespace Syebun.FbxPatchManager.UI
                 _open.TryGetValue(i, out var open);
                 var title = r.Succeeded
                     ? L.Tr("result.prefabOk", System.IO.Path.GetFileName(r.GeneratedPrefabPath), r.Warnings.Count)
-                    : L.Tr("result.prefabFailed", System.IO.Path.GetFileName(r.SourcePrefabPath));
+                    : L.Tr(r.UpdatedInPlace ? "result.materialFailed" : "result.prefabFailed", System.IO.Path.GetFileName(r.SourcePrefabPath));
                 _open[i] = EditorGUILayout.Foldout(open || !r.Succeeded, title, true);
                 if (r.Succeeded) PathButton(r.GeneratedPrefabPath);
                 if (_open[i]) EditorGUILayout.TextArea(r.ToText(), EditorStyles.wordWrappedMiniLabel);

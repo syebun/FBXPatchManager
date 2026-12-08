@@ -106,6 +106,32 @@ namespace Syebun.FbxPatchManager.Core.Manifest
         [JsonProperty("sourcePrefabPaths")] public List<string> SourcePrefabPaths = new List<string>();
         [JsonProperty("nameRule")] public string NameRule;
         [JsonProperty("renameMap")] public List<RenameEntry> RenameMap = new List<RenameEntry>();
+        /// <summary>生成するPrefabのマテリアルスロットに設定するマテリアル（配布者の指定）。</summary>
+        [JsonProperty("materialMap")] public List<MaterialAssignment> MaterialMap = new List<MaterialAssignment>();
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    /// <summary>
+    /// マテリアルスロットの差し替え。対象のスロットは次のどちらか、または両方で絞り込む。
+    /// ・rendererPath（FBXのルートからのパス）と slot（番号。省略するとそのレンダラーの全スロット）
+    /// ・sourceMaterial（出力FBXがそのスロットに付けているマテリアルの名前）
+    /// マテリアルは利用者のプロジェクトにある前提で、GUID → パス → 名前の順で探す。
+    /// </summary>
+    public sealed class MaterialAssignment
+    {
+        [JsonProperty("rendererPath")] public string RendererPath;
+        [JsonProperty("slot")] public int? Slot;
+        [JsonProperty("sourceMaterial")] public string SourceMaterial;
+        [JsonProperty("material")] public MaterialReference Material;
+        [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
+    }
+
+    /// <summary>利用者のプロジェクトにあるアセットへの参照。</summary>
+    public sealed class MaterialReference
+    {
+        [JsonProperty("guid")] public string Guid;
+        [JsonProperty("path")] public string Path;
+        [JsonProperty("name")] public string Name;
         [JsonExtensionData] public IDictionary<string, JToken> ExtensionData;
     }
 

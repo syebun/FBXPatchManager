@@ -12,6 +12,8 @@ namespace Syebun.FbxPatchManager.Core
         W05LostOverride,
         W06OriginalReferenceRemains,
         W07BlendShapeOrderChanged,
+        /// <summary>配布者が指定したマテリアルがプロジェクトに見つからない（そのスロットは変えない）。</summary>
+        W08MaterialNotFound,
         /// <summary>（配布者）同じ版番号で、以前のビルドと内容の異なる改変ファイルをビルドする。</summary>
         B02VersionContentChanged,
         /// <summary>（配布者）差分サイズが改変ファイルの閾値（既定50%）を超える。</summary>

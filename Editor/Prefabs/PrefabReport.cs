@@ -11,6 +11,8 @@ namespace Syebun.FbxPatchManager.Prefabs
         public string SourcePrefabPath;
         public string GeneratedPrefabPath;
         public PrefabKind Kind;
+        /// <summary>生成ではなく、元のPrefabをそのまま書き換えた（上書き適用のマテリアル差し替え）。</summary>
+        public bool UpdatedInPlace;
         /// <summary>失敗したときのエラー（成功ならnull）。</summary>
         public string Error;
 
@@ -36,10 +38,16 @@ namespace Syebun.FbxPatchManager.Prefabs
         public string ToText()
         {
             var sb = new StringBuilder();
-            sb.AppendLine(L.Tr("report.source", SourcePrefabPath, L.Tr("prefabKind." + Kind)));
+            sb.AppendLine(UpdatedInPlace ? L.Tr("report.updatedInPlace", SourcePrefabPath) : L.Tr("report.source", SourcePrefabPath, L.Tr("prefabKind." + Kind)));
             if (Error != null)
             {
                 sb.AppendLine(L.Tr("report.failed", Error));
+                return sb.ToString();
+            }
+            if (UpdatedInPlace)
+            {
+                Section(sb, "report.notes", Notes);
+                foreach (var w in Warnings) sb.AppendLine($"  {w.ShortCode}: {L.Tr("warning." + w.ShortCode)} {w.Detail}");
                 return sb.ToString();
             }
             sb.AppendLine(L.Tr("report.generated", GeneratedPrefabPath));

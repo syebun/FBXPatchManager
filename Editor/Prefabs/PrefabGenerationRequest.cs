@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Syebun.FbxPatchManager.Core.Manifest;
 using Syebun.FbxPatchManager.Settings;
 
@@ -21,6 +22,8 @@ namespace Syebun.FbxPatchManager.Prefabs
         public string PatchVersion;
         /// <summary>名前変更の対応表（旧パス → 新パス、ルートからの相対パス）。</summary>
         public List<RenameEntry> RenameMap = new List<RenameEntry>();
+        /// <summary>マテリアルスロットの差し替え（配布者の指定）。</summary>
+        public List<MaterialAssignment> MaterialMap = new List<MaterialAssignment>();
         public ObjectMatching Matching = ObjectMatching.ByHierarchy;
         /// <summary>多段のVariantで、段の構成を保って各段を複製するか（既定は1段にまとめる）。</summary>
         public bool KeepVariantChain;
@@ -46,6 +49,7 @@ namespace Syebun.FbxPatchManager.Prefabs
             {
                 if (!string.IsNullOrWhiteSpace(rule.NameRule)) request.NameRule = rule.NameRule;
                 if (rule.RenameMap != null) request.RenameMap.AddRange(rule.RenameMap);
+                if (rule.MaterialMap != null) request.MaterialMap.AddRange(rule.MaterialMap.Where(a => a != null));
             }
             return request;
         }

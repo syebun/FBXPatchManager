@@ -60,6 +60,8 @@ namespace Syebun.FbxPatchManager.UI
         public bool Backup = FpmSettings.BackupByDefault;
 
         public bool GeneratePrefabs = true;
+        /// <summary>上書きのあと、関連Prefab（元のPrefab）のマテリアルを配布者の指定どおりに差し替える。</summary>
+        public bool AssignMaterialsOnOverwrite = true;
         public List<PrefabCandidate> PrefabCandidates { get; } = new List<PrefabCandidate>();
         public ObjectMatching Matching = ObjectMatching.ByHierarchy;
         public bool KeepVariantChain;
@@ -138,7 +140,7 @@ namespace Syebun.FbxPatchManager.UI
         public void LoadPrefabCandidates()
         {
             PrefabCandidates.Clear();
-            var original = PrefabOriginalPath;
+            var original = CandidateOriginalPath;
             if (!SupportsPrefabs || original == null) return;
 
             var service = PrefabGenerationService.CreateDefault();
@@ -163,10 +165,20 @@ namespace Syebun.FbxPatchManager.UI
             SourceFor(ApplyModes.Separate)?.File.AssetPath ??
             (Record != null && Record.Mode == ApplyModes.Separate ? Record.SourcePath : null);
 
+        /// <summary>候補を探すときの元ファイル。上書きでは上書きするファイル、別ファイル出力ではPrefabOriginalPath。</summary>
+        public string CandidateOriginalPath => Mode == ApplyModes.Overwrite ? Source?.File.AssetPath : PrefabOriginalPath;
+
+        /// <summary>配布者がマテリアルの差し替えを指定しているか。</summary>
+        public bool HasMaterialMap => Target?.Prefab?.MaterialMap != null && Target.Prefab.MaterialMap.Any(a => a != null);
+
+        /// <summary>上書きのあとに、関連Prefabのマテリアルを差し替えるか。</summary>
+        public bool WillAssignMaterials => SupportsPrefabs && Mode == ApplyModes.Overwrite && HasMaterialMap &&
+                                           AssignMaterialsOnOverwrite && PrefabCandidates.Any(c => c.Selected);
+
         /// <summary>候補にないPrefabを足す。元ファイルと関係がなければfalse。</summary>
         public bool AddPrefabCandidate(string path)
         {
-            var original = PrefabOriginalPath;
+            var original = CandidateOriginalPath;
             if (original == null || PrefabCandidates.Any(c => c.Path == path)) return false;
             var kind = PrefabGenerationService.CreateDefault().Classify(path, original);
             if (kind == PrefabKind.None) return false;
@@ -250,10 +262,17 @@ namespace Syebun.FbxPatchManager.UI
             FpmServices.Records.FindAll(Manifest.Id, Target.Key)
                 .LastOrDefault(r => string.Equals(r.OutputPath, outputPath, StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>適用し、別ファイル出力ならPrefab生成まで行う。</summary>
+        /// <summary>適用し、別ファイル出力ならPrefab生成まで、上書きなら関連Prefabのマテリアルの差し替えまで行う。</summary>
         public ResultContent Apply(bool showProgress = true)
         {
             var request = BuildRequest(showProgress);
+            // 上書きでは、元FBXの既定とPrefabの差し替え前のマテリアルを、上書きする前に控える。
+            var assignMaterials = request.Mode == ApplyModes.Overwrite && WillAssignMaterials;
+            var snapshot = assignMaterials
+                ? OverwriteMaterialService.Prepare(request.Source.File.AssetPath, PrefabCandidates.Where(c => c.Selected).Select(c => c.Path))
+                : null;
+            var previousBackups = assignMaterials ? FindRecord(request.Source.File.AssetPath)?.MaterialPrefabs.ToList() : null;
+
             var outcome = FpmServices.CreateApplyService().Apply(request);
             var content = new ResultContent { Title = Localization.L.Tr("result.applied", Manifest.DisplayName, Manifest.Version) };
             content.Lines.Add(Localization.L.Tr("result.success", outcome.OutputAssetPath, outcome.Seconds.ToString("0.0")));
@@ -263,7 +282,23 @@ namespace Syebun.FbxPatchManager.UI
 
             if (request.Mode == ApplyModes.Separate && WillGeneratePrefabs)
                 GenerateInto(content, request.Source.File.AssetPath, outcome.OutputAssetPath);
+            if (snapshot != null)
+                AssignMaterialsInto(content, snapshot, outcome.OutputAssetPath, previousBackups);
             return content;
+        }
+
+        void AssignMaterialsInto(ResultContent content, OverwriteMaterialService.Snapshot snapshot, string outputPath, List<PrefabBackup> previousBackups)
+        {
+            var kinds = PrefabCandidates.ToDictionary(c => c.Path, c => c.Kind);
+            var result = OverwriteMaterialService.Apply(snapshot, Manifest, Target.Prefab.MaterialMap, Target.Prefab.RenameMap,
+                p => kinds.TryGetValue(p, out var k) ? k : PrefabKind.None);
+            content.Reports.AddRange(result.Reports);
+            content.Paths.AddRange(result.Backups.Select(b => b.Path));
+            FpmServices.Records.Reload();
+            var record = FindRecord(outputPath);
+            if (record == null) return;
+            record.MaterialPrefabs = OverwriteMaterialService.Merge(previousBackups, result.Backups);
+            FpmServices.Records.Upsert(record);
         }
 
         /// <summary>記録された別ファイル出力から、Prefabだけを作り直す（外部仕様書9.6）。</summary>
