@@ -2,6 +2,7 @@ using System.IO;
 using Syebun.FbxPatchManager.Core;
 using Syebun.FbxPatchManager.Core.Hashing;
 using Syebun.FbxPatchManager.Core.HPatch;
+using Syebun.FbxPatchManager.Core.Manifest;
 using Syebun.FbxPatchManager.Localization;
 using Syebun.FbxPatchManager.Logging;
 using Syebun.FbxPatchManager.Services;
@@ -29,7 +30,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
             var modified = CreatorPaths.Resolve(version.modifiedPath);
             var basePath = CreatorPaths.Resolve(baseInfo.path);
             if (modified == null || !File.Exists(modified))
-                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.missingModified", $"v{version.version}: {version.modifiedPath}"));
+                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.missingModified", $"{PatchVersions.Display(version.version)}: {version.modifiedPath}"));
             if (basePath == null || !File.Exists(basePath)) throw new FpmException(FpmErrorCode.E01BaseNotFound, baseInfo.path);
 
             var temp = FpmPaths.CreateTempDirectory();

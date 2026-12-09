@@ -252,21 +252,34 @@ namespace Syebun.FbxPatchManager.Creator.UI
         void DrawVersions(PatchProject p)
         {
             EditorGUILayout.LabelField(L.Tr("creator.versionsHint"), EditorStyles.wordWrappedMiniLabel);
-            var list = serializedObject.FindProperty("versions");
+            var list = serializedObject.FindProperty("versionList");
             var target = p.BuildTarget();
-            var order = Enumerable.Range(0, list.arraySize)
-                .OrderByDescending(i => SemVer.TryParse(list.GetArrayElementAtIndex(i).FindPropertyRelative("version").stringValue, out var v) ? v : default)
-                .ToList();
-            foreach (var i in order)
+            // versionsは古い順（末尾が最新）。新しい版を上に出す。新旧は並びで決まるため、▲▼で並べ替えられる。
+            for (var i = list.arraySize - 1; i >= 0; i--)
             {
                 var item = list.GetArrayElementAtIndex(i);
                 var info = p.versions[i];
+                var label = item.FindPropertyRelative("version");
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
                     using (new EditorGUILayout.HorizontalScope())
                     {
-                        EditorGUILayout.PropertyField(item.FindPropertyRelative("version"), new GUIContent(L.Tr("creator.version")));
+                        EditorGUILayout.PropertyField(label, new GUIContent(L.Tr("creator.version"), L.Tr("creator.versionTooltip")));
                         if (info == target) GUILayout.Label(L.Tr("creator.buildTarget"), EditorStyles.miniBoldLabel, GUILayout.ExpandWidth(false));
+                        using (new EditorGUI.DisabledScope(i == list.arraySize - 1))
+                            if (GUILayout.Button(new GUIContent("▲", L.Tr("creator.versionNewer")), GUILayout.Width(22)))
+                            {
+                                list.MoveArrayElement(i, i + 1);
+                                serializedObject.ApplyModifiedProperties();
+                                GUIUtility.ExitGUI();
+                            }
+                        using (new EditorGUI.DisabledScope(i == 0))
+                            if (GUILayout.Button(new GUIContent("▼", L.Tr("creator.versionOlder")), GUILayout.Width(22)))
+                            {
+                                list.MoveArrayElement(i, i - 1);
+                                serializedObject.ApplyModifiedProperties();
+                                GUIUtility.ExitGUI();
+                            }
                         if (GUILayout.Button("×", GUILayout.Width(22)))
                         {
                             list.DeleteArrayElementAtIndex(i);
@@ -274,6 +287,8 @@ namespace Syebun.FbxPatchManager.Creator.UI
                             GUIUtility.ExitGUI();
                         }
                     }
+                    if (!PatchVersions.IsValidLabel(label.stringValue))
+                        EditorGUILayout.HelpBox(L.Tr("build.invalidVersionLabel", label.stringValue, PatchVersions.MaxLabelLength), MessageType.Warning);
                     var modified = item.FindPropertyRelative("modifiedPath");
                     PathField(L.Tr("creator.modified"), modified, p.target.type);
                     var full = CreatorPaths.Resolve(modified.stringValue);
@@ -306,13 +321,13 @@ namespace Syebun.FbxPatchManager.Creator.UI
             EditorGUILayout.Space();
         }
 
-        /// <summary>版を足す。版番号は最新版の次（マイナー版を1つ上げる）を仮に入れる。</summary>
+        /// <summary>版を最新として足す。最新版のラベルがSemVerならその次（マイナー版を1つ上げる）を、そうでなければ空を仮に入れる。</summary>
         void AddVersion(PatchProject p, string modifiedPath)
         {
             serializedObject.ApplyModifiedProperties();
             Undo.RecordObject(p, "Add version");
             var latest = p.OrderedVersions().LastOrDefault();
-            var next = "1.0.0";
+            var next = latest == null ? "1.0.0" : "";
             if (latest != null && SemVer.TryParse(latest.version, out var v)) next = $"{v.Major}.{v.Minor + 1}.0";
             p.versions.Add(new VersionInfo { version = next, modifiedPath = modifiedPath != null ? CreatorPaths.ToStored(modifiedPath) : "" });
             EditorUtility.SetDirty(p);
@@ -339,7 +354,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
         void DrawBuild(PatchProject p)
         {
             var ordered = p.OrderedVersions();
-            var labels = new[] { L.Tr("creator.latest") }.Concat(ordered.Select(v => "v" + v.version)).ToArray();
+            var labels = new[] { L.Tr("creator.latest") }.Concat(ordered.Select(v => PatchVersions.Display(v.version))).ToArray();
             var current = string.IsNullOrWhiteSpace(p.buildVersion) ? 0 : ordered.FindIndex(v => v.version == p.buildVersion) + 1;
             var picked = EditorGUILayout.Popup(L.Tr("creator.buildVersion"), Math.Max(0, current), labels);
             serializedObject.FindProperty("buildVersion").stringValue = picked == 0 ? "" : ordered[picked - 1].version;
@@ -361,7 +376,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                 var buildTarget = p.BuildTarget();
                 using (new EditorGUI.DisabledScope(buildTarget == null))
                 {
-                    if (GUILayout.Button(L.Tr("creator.build", buildTarget?.version ?? "-"), GUILayout.Height(28)))
+                    if (GUILayout.Button(L.Tr("creator.build", PatchVersions.Display(buildTarget?.version)), GUILayout.Height(28)))
                     {
                         serializedObject.ApplyModifiedProperties();
                         Build(p);
@@ -402,7 +417,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                 var result = PatchBuilder.CreateDefault().Build(p, new EditorBuildInteraction());
                 EditorUtility.ClearProgressBar();
                 var content = new ResultContent { Title = L.Tr("creator.buildDone", Path.GetFileName(result.PackagePath)) };
-                content.Lines.Add(L.Tr("creator.buildSummary", result.Version, Size(result.OutputSize), Short(result.OutputSha256), result.Seconds.ToString("0.0")));
+                content.Lines.Add(L.Tr("creator.buildSummary", PatchVersions.Display(result.Version), Size(result.OutputSize), Short(result.OutputSha256), result.Seconds.ToString("0.0")));
                 foreach (var d in result.Diffs)
                     content.Lines.Add($"・{d.Label} ({d.Kind}{(d.Imported ? ", imported" : "")}): {Size(d.Size)} ({d.Ratio * 100:0}%)");
                 content.Lines.AddRange(result.Notes);

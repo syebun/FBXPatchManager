@@ -191,8 +191,8 @@ namespace Syebun.FbxPatchManager.Creator.Building
         {
             var errors = new List<string>();
             if (string.IsNullOrWhiteSpace(p.displayName)) errors.Add("displayName");
-            if (!SemVer.TryParse(v.version, out _)) errors.Add($"version \"{v.version}\" (SemVer)");
-            if (modified == null || !File.Exists(modified)) errors.Add(L.Tr("build.missingModified", $"v{v.version}: {v.modifiedPath}"));
+            if (!PatchVersions.IsValidLabel(v.version)) errors.Add(L.Tr("build.invalidVersionLabel", v.version ?? "", PatchVersions.MaxLabelLength));
+            if (modified == null || !File.Exists(modified)) errors.Add(L.Tr("build.missingModified", $"{PatchVersions.Display(v.version)}: {v.modifiedPath}"));
             if (p.target.type != TargetTypes.Fbx && p.target.type != TargetTypes.Texture) errors.Add("target.type");
             if (!string.IsNullOrWhiteSpace(p.readmeUrl) && !WebLink.IsSafe(p.readmeUrl)) errors.Add(L.Tr("build.invalidReadmeUrl", p.readmeUrl.Trim()));
             for (var i = 0; i < p.target.materialMap.Count; i++)
@@ -222,9 +222,9 @@ namespace Syebun.FbxPatchManager.Creator.Building
         /// </summary>
         static List<OlderVersion> ValidateVersions(PatchProject p, VersionInfo target, string modifiedSha, BuildResult result, IBuildInteraction ui)
         {
-            var duplicated = p.versions.Where(v => v != null).GroupBy(v => v.version).FirstOrDefault(g => g.Count() > 1);
+            var duplicated = p.versions.Where(v => v != null).GroupBy(v => (v.version ?? "").Trim()).FirstOrDefault(g => g.Count() > 1);
             if (duplicated != null)
-                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.duplicateVersion", duplicated.Key)));
+                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.duplicateVersion", PatchVersions.Display(duplicated.Key))));
             if (target.IsBuilt && !Sha256Hasher.Equal(target.builtOutputSha256, modifiedSha))
                 ConfirmChanged(target, result, ui);
 
@@ -245,15 +245,15 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 {
                     o.Size = v.builtOutputSize;
                     o.Sha256 = v.builtOutputSha256;
-                    result.Notes.Add(L.Tr("build.previousMissing", v.version));
+                    result.Notes.Add(L.Tr("build.previousMissing", PatchVersions.Display(v.version)));
                 }
                 else
                 {
-                    result.Notes.Add(L.Tr("build.previousSkipped", v.version));
+                    result.Notes.Add(L.Tr("build.previousSkipped", PatchVersions.Display(v.version)));
                     continue;
                 }
                 if (Sha256Hasher.Equal(o.Sha256, modifiedSha))
-                    throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.sameOutput", v.version, target.version)));
+                    throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.sameOutput", PatchVersions.Display(v.version), PatchVersions.Display(target.version))));
                 older.Add(o);
             }
             return older;
@@ -262,7 +262,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
         /// <summary>B02：ビルド済みの版の改変FBXが、そのときと違う。続行しなければ中止する。</summary>
         static void ConfirmChanged(VersionInfo v, BuildResult result, IBuildInteraction ui)
         {
-            var detail = L.Tr("build.sameVersionDifferent", v.version);
+            var detail = L.Tr("build.sameVersionDifferent", PatchVersions.Display(v.version));
             result.Warn(FpmWarningCode.B02VersionContentChanged, detail);
             FpmLog.Warn("B02: " + detail);
             if (!ui.ConfirmWarning(FpmWarningCode.B02VersionContentChanged, detail)) throw new OperationCanceledException();
@@ -292,7 +292,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 if (!seen.Add(o.Sha256)) continue;
                 list.Add(new EffectiveBase
                 {
-                    Label = "v" + o.Info.version,
+                    Label = PatchVersions.Display(o.Info.version),
                     Kind = BaseKinds.PreviousOutput,
                     FullPath = o.FullPath,
                     Size = o.Size,
@@ -426,6 +426,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 Id = p.Id,
                 DisplayName = p.displayName.Trim(),
                 Version = v.version.Trim(),
+                VersionOrder = p.OrderOf(v),
                 Author = string.IsNullOrWhiteSpace(p.author) ? null : p.author,
                 Url = string.IsNullOrWhiteSpace(p.url) ? null : p.url,
                 ReadmeUrl = WebLink.Normalize(p.readmeUrl),

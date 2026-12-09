@@ -164,5 +164,50 @@ namespace Syebun.FbxPatchManager.Tests
             var e = Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
             Assert.AreEqual(FpmErrorCode.E07ManifestInvalid, e.Code);
         }
+    
+        [TestCase("1.0.0")]
+        [TestCase("2024冬")]
+        [TestCase("v2-beta")]
+        public void VersionLabel_IsAccepted(string label)
+        {
+            var m = Valid();
+            m.Version = label;
+            m.VersionOrder = 3;
+            var back = ManifestSerializer.Deserialize(ManifestSerializer.Serialize(m));
+            Assert.AreEqual(label, back.Version);
+            Assert.AreEqual(3, back.VersionOrder);
+        }
+
+        [TestCase("", null)]
+        [TestCase("a\nb", null)]
+        [TestCase("1.0.0", 0)]
+        public void VersionLabel_InvalidIsRejected(string label, int? order)
+        {
+            var m = Valid();
+            m.Version = label;
+            m.VersionOrder = order;
+            var e = Assert.Throws<FpmException>(() => ManifestSerializer.Validate(m));
+            Assert.AreEqual(FpmErrorCode.E07ManifestInvalid, e.Code);
+        }
+
+        [TestCase("2024冬", 2, "2024夏", 1, 1)]      // 並び順で決まる（文字の順ではない）
+        [TestCase("1.10.0", 1, "1.2.0", 2, -1)]     // 並び順が優先
+        [TestCase("1.10.0", null, "1.2.0", null, 1)] // 並び順のない古いパッチはSemVer
+        [TestCase("β", 1, "1.0.0", null, 1)]         // 並び順のある方が新しい
+        [TestCase("1.0.0", 5, "1.0.0", 5, 0)]
+        public void PatchVersions_Compare(string a, int? oa, string b, int? ob, int sign)
+        {
+            Assert.AreEqual(sign, System.Math.Sign(PatchVersions.Compare(a, oa, b, ob)));
+            Assert.AreEqual(-sign, System.Math.Sign(PatchVersions.Compare(b, ob, a, oa)));
+        }
+
+        [TestCase("1.2.0", "v1.2.0")]
+        [TestCase("2024冬", "2024冬")]
+        [TestCase(" v3 ", "v3")]
+        [TestCase("", "-")]
+        public void PatchVersions_Display(string label, string expected)
+        {
+            Assert.AreEqual(expected, PatchVersions.Display(label));
+        }
     }
 }

@@ -41,6 +41,8 @@ namespace Syebun.FbxPatchManager.UI
         public string OutputPath { get; private set; }
         /// <summary>規則（生成名・名前変更の対応表・既定の元Prefab）を借りるパッチ。任意。</summary>
         public FbxPatchAsset Patch { get; private set; }
+        /// <summary>Patchのアセットのパス。.fbxpatchが取り込み直されたとき、新しいアセットを読み直すのに使う。</summary>
+        public string PatchPath { get; private set; }
         public List<PrefabSource> Sources { get; } = new List<PrefabSource>();
 
         public string NameRule = DefaultNameRuleWithoutPatch;
@@ -80,6 +82,7 @@ namespace Syebun.FbxPatchManager.UI
         public void SetPatch(FbxPatchAsset patch)
         {
             Patch = patch != null && patch.Manifest != null ? patch : null;
+            PatchPath = Patch != null ? AssetDatabase.GetAssetPath(Patch) : null;
             var rule = Manifest?.Target?.Prefab;
             NameRule = Patch == null ? DefaultNameRuleWithoutPatch
                 : string.IsNullOrWhiteSpace(rule?.NameRule) ? PrefabGenerationRequest.DefaultNameRule : rule.NameRule;
@@ -90,6 +93,18 @@ namespace Syebun.FbxPatchManager.UI
                 var s = Sources.FirstOrDefault(x => x.PrefabPath == p);
                 if (s != null) s.IsDefault = true;
             }
+        }
+
+        /// <summary>
+        /// 使っているパッチの.fbxpatchが取り込み直された（上書きされた）とき、新しいアセットに差し替える。
+        /// 生成名の規則や選んだPrefabはそのままにする。削除・移動されていればパッチを外す。
+        /// </summary>
+        public void ReloadPatch(IEnumerable<string> changedPaths)
+        {
+            if (string.IsNullOrEmpty(PatchPath) || !changedPaths.Contains(PatchPath, System.StringComparer.OrdinalIgnoreCase)) return;
+            var asset = AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(PatchPath);
+            Patch = asset != null && asset.Manifest != null ? asset : null;
+            if (Patch == null) PatchPath = null;
         }
 
         /// <summary>

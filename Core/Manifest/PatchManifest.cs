@@ -12,7 +12,10 @@ namespace Syebun.FbxPatchManager.Core.Manifest
         [JsonProperty("formatVersion")] public int FormatVersion = 1;
         [JsonProperty("id")] public string Id;
         [JsonProperty("displayName")] public string DisplayName;
+        /// <summary>バージョンラベル（自由な文字列）。新旧はVersionOrderで決める（PatchVersions）。</summary>
         [JsonProperty("version")] public string Version;
+        /// <summary>版の並び順（配布者のプロジェクトでの順番。1から、大きいほど新しい）。古いパッチにはない。</summary>
+        [JsonProperty("versionOrder")] public int? VersionOrder;
         [JsonProperty("author")] public string Author;
         [JsonProperty("url")] public string Url;
         /// <summary>WebのREADME（http/https）。同梱のREADME.mdと併用できる。開けないURLは無視する（WebLink）。</summary>

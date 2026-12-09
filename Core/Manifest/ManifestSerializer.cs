@@ -46,7 +46,8 @@ namespace Syebun.FbxPatchManager.Core.Manifest
             var errors = new List<string>();
             Require(errors, !string.IsNullOrWhiteSpace(m.Id), "id is required");
             Require(errors, !string.IsNullOrWhiteSpace(m.DisplayName), "displayName is required");
-            Require(errors, SemVer.TryParse(m.Version, out _), "version must be SemVer");
+            Require(errors, PatchVersions.IsValidLabel(m.Version), "version must be a non-empty label (max " + PatchVersions.MaxLabelLength + " chars, no line breaks)");
+            Require(errors, m.VersionOrder == null || m.VersionOrder >= 1, "versionOrder must be >= 1");
             Require(errors, string.IsNullOrEmpty(m.MinToolVersion) || SemVer.TryParse(m.MinToolVersion, out _),
                 "minToolVersion must be SemVer");
             Require(errors, m.DefaultMode == null || m.DefaultMode == ApplyModes.Overwrite || m.DefaultMode == ApplyModes.Separate,

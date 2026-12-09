@@ -274,7 +274,7 @@ namespace Syebun.FbxPatchManager.UI
             var previousBackups = assignMaterials ? FindRecord(request.Source.File.AssetPath)?.MaterialPrefabs.ToList() : null;
 
             var outcome = FpmServices.CreateApplyService().Apply(request);
-            var content = new ResultContent { Title = Localization.L.Tr("result.applied", Manifest.DisplayName, Manifest.Version) };
+            var content = new ResultContent { Title = Localization.L.Tr("result.applied", Manifest.DisplayName, PatchVersions.Display(Manifest.Version)) };
             content.Lines.Add(Localization.L.Tr("result.success", outcome.OutputAssetPath, outcome.Seconds.ToString("0.0")));
             if (!string.IsNullOrEmpty(outcome.BackupPath)) content.Lines.Add(Localization.L.Tr("result.backup", outcome.BackupPath));
             content.Paths.AddRange(outcome.CreatedOrUpdated);

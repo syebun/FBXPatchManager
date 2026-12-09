@@ -19,7 +19,11 @@ namespace Syebun.FbxPatchManager.Importing
         [SerializeField] string errorCode;
         [SerializeField] string errorDetail;
 
-        PatchManifest _manifest;
+        // 読み直したマニフェストと、その元になったJSON。
+        // 同じパスの.fbxpatchを上書きして取り込み直すと、Unityはこのオブジェクトをそのまま使い回し、
+        // シリアライズされた項目だけを書き換える。JSONが変わっていたら読み直す。
+        [System.NonSerialized] PatchManifest _manifest;
+        [System.NonSerialized] string _manifestSource;
 
         public string ManifestJson => manifestJson;
         public string PatchId => patchId;
@@ -36,7 +40,19 @@ namespace Syebun.FbxPatchManager.Importing
         {
             get
             {
-                if (_manifest != null || !IsValid || string.IsNullOrEmpty(manifestJson)) return _manifest;
+                if (!IsValid || string.IsNullOrEmpty(manifestJson))
+                {
+                    _manifest = null;
+                    _manifestSource = null;
+                    return null;
+                }
+                if (_manifest != null && ReferenceEquals(_manifestSource, manifestJson)) return _manifest;
+                if (_manifest != null && _manifestSource == manifestJson)
+                {
+                    _manifestSource = manifestJson;
+                    return _manifest;
+                }
+                _manifestSource = manifestJson;
                 try
                 {
                     _manifest = ManifestSerializer.Deserialize(manifestJson);
@@ -53,6 +69,7 @@ namespace Syebun.FbxPatchManager.Importing
         {
             manifestJson = json;
             _manifest = manifest;
+            _manifestSource = json;
             patchId = manifest.Id;
             displayName = manifest.DisplayName;
             version = manifest.Version;
@@ -62,6 +79,8 @@ namespace Syebun.FbxPatchManager.Importing
 
         internal void SetError(FpmException e)
         {
+            _manifest = null;
+            _manifestSource = null;
             errorCode = e.ShortCode;
             errorDetail = e.Detail;
         }

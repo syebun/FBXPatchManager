@@ -307,7 +307,7 @@ namespace Syebun.FbxPatchManager.UI
                 return;
             }
 
-            _title.text = $"{manifest.DisplayName}  v{manifest.Version}";
+            _title.text = $"{manifest.DisplayName}  {PatchVersions.Display(manifest.Version)}";
             _subtitle.text = L.Tr("wizard.subtitle", manifest.Author ?? "-", string.Join(" / ", _model.Target.Bases.Select(b => b.Label)));
 
             UpdateStateBox();
@@ -411,7 +411,7 @@ namespace Syebun.FbxPatchManager.UI
                 case TargetState.Applied:
                     return L.Tr("state.applied", status.Applied.File.AssetPath);
                 case TargetState.UpdateAvailable:
-                    return L.Tr("state.update", status.Outdated.HistoryVersion, model.Manifest.Version, status.Outdated.File.AssetPath);
+                    return L.Tr("state.update", PatchVersions.Display(status.Outdated.HistoryVersion), PatchVersions.Display(model.Manifest.Version), status.Outdated.File.AssetPath);
                 case TargetState.UnknownContent:
                     return L.Tr("state.unknown", status.UnknownContentPath);
                 default:

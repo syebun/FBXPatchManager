@@ -4,6 +4,7 @@ using System.Linq;
 using Syebun.FbxPatchManager.Core;
 using Syebun.FbxPatchManager.Core.Manifest;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace Syebun.FbxPatchManager.Creator
 {
@@ -38,7 +39,13 @@ namespace Syebun.FbxPatchManager.Creator
         public List<ProductInfo> requiredProducts = new List<ProductInfo>();
         public TargetInfo target = new TargetInfo();
         public List<BaseInfo> bases = new List<BaseInfo>();
-        public List<VersionInfo> versions = new List<VersionInfo>();
+        /// <summary>
+        /// 版の一覧。古い順（先頭が最も古く、末尾が最新）で、新旧はこの並びで決まる。
+        /// 0.7.1までは"versions"という名前で、SemVerで並べ替えて新旧を決めていた（legacyVersions、読み込み時に移す）。
+        /// </summary>
+        [SerializeField] List<VersionInfo> versionList = new List<VersionInfo>();
+        public List<VersionInfo> versions => versionList;
+        [SerializeField, HideInInspector, FormerlySerializedAs("versions")] List<VersionInfo> legacyVersions = new List<VersionInfo>();
         /// <summary>古い版の改変FBXもベースに含める（旧版からの更新用差分を作る）。</summary>
         public bool includePreviousOutputs = true;
         /// <summary>ビルドする版。空なら最新版。</summary>
@@ -54,11 +61,11 @@ namespace Syebun.FbxPatchManager.Creator
         [SerializeField, HideInInspector] string releaseNotes = "";
         [SerializeField, HideInInspector] List<LegacyRelease> releases = new List<LegacyRelease>();
 
-        /// <summary>SemVerの小さい順に並べた版。</summary>
-        public List<VersionInfo> OrderedVersions() =>
-            versions.Where(v => v != null)
-                .OrderBy(v => SemVer.TryParse(v.version, out var s) ? s : default)
-                .ToList();
+        /// <summary>古い順に並べた版（versionsの並び。先頭が最も古く、末尾が最新）。</summary>
+        public List<VersionInfo> OrderedVersions() => versions.Where(v => v != null).ToList();
+
+        /// <summary>版の並び順（1から。大きいほど新しい）。マニフェストのversionOrderになる。見つからなければ0。</summary>
+        public int OrderOf(VersionInfo v) => OrderedVersions().IndexOf(v) + 1;
 
         public VersionInfo FindVersion(string v) => versions.FirstOrDefault(x => x != null && x.version == v);
 
@@ -74,11 +81,12 @@ namespace Syebun.FbxPatchManager.Creator
             return ordered.LastOrDefault();
         }
 
-        /// <summary>vより古い版（SemVerの小さい順）。</summary>
+        /// <summary>vより古い版（古い順）。</summary>
         public List<VersionInfo> OlderThan(VersionInfo v)
         {
-            if (!SemVer.TryParse(v.version, out var limit)) return new List<VersionInfo>();
-            return OrderedVersions().Where(x => SemVer.TryParse(x.version, out var s) && s.CompareTo(limit) < 0).ToList();
+            var ordered = OrderedVersions();
+            var index = ordered.IndexOf(v);
+            return index <= 0 ? new List<VersionInfo>() : ordered.Take(index).ToList();
         }
 
         public void OnBeforeSerialize()
@@ -86,6 +94,23 @@ namespace Syebun.FbxPatchManager.Creator
         }
 
         public void OnAfterDeserialize()
+        {
+            // 0.7.1までの形式（"versions"）：SemVerの小さい順が古い順だった。その並びで新しい一覧に移す。
+            // 旧形式のデータがあるかどうかで判断するため、何度読み込んでも同じ結果になる。
+            if (legacyVersions != null && legacyVersions.Count > 0)
+            {
+                if (versionList.Count == 0)
+                    versionList.AddRange(legacyVersions.Where(v => v != null)
+                        .Select((v, i) => (v, i))
+                        .OrderBy(x => SemVer.TryParse(x.v.version, out var s) ? s : default)
+                        .ThenBy(x => x.i)
+                        .Select(x => x.v));
+                legacyVersions.Clear();
+            }
+            MigrateLegacyVersions();
+        }
+
+        void MigrateLegacyVersions()
         {
             if (versions.Count > 0) return;
             var legacyModified = target?.legacyModifiedPath;
@@ -210,7 +235,7 @@ namespace Syebun.FbxPatchManager.Creator
     [Serializable]
     public sealed class VersionInfo
     {
-        /// <summary>パッチ版（SemVer）。</summary>
+        /// <summary>バージョンラベル（自由な文字列。「1.2.0」「2024冬」など）。新旧は版の並び（PatchProject.versions）で決める。</summary>
         public string version = "1.0.0";
         /// <summary>この版の改変ファイル。</summary>
         public string modifiedPath = "";

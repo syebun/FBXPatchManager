@@ -13,6 +13,7 @@ using Syebun.FbxPatchManager.Creator;
 using Syebun.FbxPatchManager.Creator.Building;
 using Syebun.FbxPatchManager.Creator.DiffCreation;
 using Syebun.FbxPatchManager.Services;
+using Syebun.FbxPatchManager.Importing;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -241,6 +242,106 @@ namespace Syebun.FbxPatchManager.Tests
             Assert.IsTrue(File.Exists(result.PackagePath));
             var output = Apply(result.PackagePath, basePath);
             Assert.AreEqual(Sha256Hasher.ComputeFile(mod), Sha256Hasher.ComputeFile(FpmPaths.ToFull(output)));
+        }
+
+        /// <summary>
+        /// 同じパスへ別の内容の.fbxpatchを上書きして取り込み直すと、Unityはアセットのオブジェクトを使い回す。
+        /// マニフェストの読み直しが古い内容のまま残らないこと（unitypackageでの上書きや、同じ版の再ビルド）。
+        /// </summary>
+        [Test]
+        public void OverwrittenPatch_ManifestIsReloaded()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var mod = _assets.Full("mod.bin");
+            File.WriteAllBytes(mod, Png(2));
+            var project = CreateProject(basePath, mod);
+            project.buildFolder = _assets.Path_("builds");
+            project.versions[0].notes = "first";
+            var builder = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine);
+            var path = FpmPaths.ToProjectRelative(builder.Build(project, new AlwaysContinue()).PackagePath);
+            var asset = AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(path);
+            Assert.IsNotNull(asset, "imported: " + path);
+            Assert.AreEqual("first", asset.Manifest.ReleaseNotes);
+
+            project.versions[0].notes = "second";
+            File.WriteAllBytes(mod, Png(3));
+            Assert.AreEqual(path, FpmPaths.ToProjectRelative(builder.Build(project, new AlwaysContinue()).PackagePath));
+            var reloaded = AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(path);
+            Assert.AreEqual("second", reloaded.Manifest.ReleaseNotes);
+            // Unityが同じオブジェクトを使い回した場合も、古いマニフェストを返さない。
+            if (asset != null) Assert.AreEqual("second", asset.Manifest.ReleaseNotes);
+        }
+
+        /// <summary>
+        /// バージョンラベルは自由な文字列で、新旧は版の並びで決まる。マニフェストに並び順（versionOrder）が入り、
+        /// 古い版からの更新用差分も並びで選ばれる。
+        /// </summary>
+        [Test]
+        public void VersionLabels_OrderFollowsList()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var older = _assets.Full("older.bin");
+            var newer = _assets.Full("newer.bin");
+            File.WriteAllBytes(older, Png(2));
+            File.WriteAllBytes(newer, Png(3));
+            var project = CreateProject(basePath, older);
+            project.versions[0].version = "2024夏";
+            // 文字の順では「2024冬」が先だが、並びでは後（新しい）。
+            project.versions.Add(new VersionInfo { version = "2024冬", modifiedPath = newer });
+            Assert.AreEqual("2024夏", project.OlderThan(project.versions[1]).Single().version);
+
+            var result = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine).Build(project, new AlwaysContinue());
+            Assert.AreEqual("2024冬", result.Version);
+            using (var package = PatchPackage.Open(result.PackagePath))
+            {
+                Assert.AreEqual("2024冬", package.Manifest.Version);
+                Assert.AreEqual(2, package.Manifest.VersionOrder);
+                Assert.AreEqual("2024夏", package.Manifest.History.Single().Version);
+            }
+        }
+
+        [Test]
+        public void VersionLabels_EmptyIsRejected()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var mod = _assets.Full("mod.bin");
+            File.WriteAllBytes(mod, Png(2));
+            var project = CreateProject(basePath, mod);
+            project.versions[0].version = "  ";
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("B01"));
+            var e = Assert.Throws<FpmException>(() => new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine).Build(project, new AlwaysContinue()));
+            Assert.AreEqual(FpmErrorCode.B01BuildVerifyFailed, e.Code);
+        }
+
+        /// <summary>
+        /// 0.7.1までのプロジェクト（"versions"、SemVerで新旧を決めていた）は、読み込み時にSemVerの順で新しい一覧に移す。
+        /// 移した後は、並べ替えた順がそのまま残る。
+        /// </summary>
+        [Test]
+        public void LegacyProject_VersionsAreSortedOnce()
+        {
+            var path = _assets.Path_("legacy.asset");
+            var p = ScriptableObject.CreateInstance<PatchProject>();
+            AssetDatabase.CreateAsset(p, path);
+            AssetDatabase.SaveAssets();
+            // 旧形式のファイルにする（versionListを空に、versionsに版を書く）。
+            var full = FpmPaths.ToFull(path);
+            var yaml = File.ReadAllText(full);
+            yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"\n  legacyVersions: \[\]",
+                "\n  versions:\n  - version: 1.10.0\n  - version: mmd\n  - version: 1.2.0");
+            StringAssert.Contains("\n  versions:", yaml, "test setup");
+            File.WriteAllText(full, yaml);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            var loaded = AssetDatabase.LoadAssetAtPath<PatchProject>(path);
+            // SemVerでないラベルは、これまでどおり最も古い扱い。
+            CollectionAssert.AreEqual(new[] { "mmd", "1.2.0", "1.10.0" }, loaded.OrderedVersions().Select(v => v.version));
+
+            // 移した後は、並べ替えた順がそのまま残る。
+            loaded.versions.Reverse();
+            EditorUtility.SetDirty(loaded);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+            CollectionAssert.AreEqual(new[] { "1.10.0", "1.2.0", "mmd" }, AssetDatabase.LoadAssetAtPath<PatchProject>(path).OrderedVersions().Select(v => v.version));
         }
 
         [Test]

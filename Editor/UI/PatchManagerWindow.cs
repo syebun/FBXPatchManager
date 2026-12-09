@@ -169,9 +169,46 @@ namespace Syebun.FbxPatchManager.UI
             EditorApplication.update += tick;
         }
 
-        void OnEnable() => EditorApplication.projectChanged += OnProjectChanged;
+        void OnEnable()
+        {
+            EditorApplication.projectChanged += OnProjectChanged;
+            PatchImportWatcher.PatchesChanged += OnPatchesChanged;
+        }
 
-        void OnDisable() => EditorApplication.projectChanged -= OnProjectChanged;
+        void OnDisable()
+        {
+            EditorApplication.projectChanged -= OnProjectChanged;
+            PatchImportWatcher.PatchesChanged -= OnPatchesChanged;
+        }
+
+        /// <summary>
+        /// .fbxpatchが取り込み直された（同じパスへの上書きを含む）・削除された・移動したとき。
+        /// 一覧を作り直し、表示中のパッチが変わっていれば右側も読み直す。
+        /// </summary>
+        void OnPatchesChanged(IReadOnlyCollection<string> paths)
+        {
+            if (!_loaded || _list == null) return;
+            RefreshList();
+            if (_panel == null || EnsureShownExists()) return;
+            var shown = _panel.PatchPath;
+            if (!string.IsNullOrEmpty(shown) && paths.Contains(shown, StringComparer.OrdinalIgnoreCase)) _panel.Reload();
+        }
+
+        /// <summary>
+        /// 右側に出しているパッチが削除・移動されていたら、一覧の先頭を出す（なければ空）。
+        /// フォルダごと消したときは、中の.fbxpatchが個別に知らされないことがあるため、ここで確かめる。
+        /// </summary>
+        /// <returns>出すパッチを替えたか</returns>
+        bool EnsureShownExists()
+        {
+            var shown = _panel?.PatchPath;
+            if (string.IsNullOrEmpty(shown) || AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(shown) != null) return false;
+            var first = _entries.FirstOrDefault(e => !e.Invalid);
+            selectedPath = null;
+            if (first != null) Select(first.Path, null);
+            else _panel.Load(null);
+            return true;
+        }
 
         /// <summary>プロジェクト内の.fbxpatchが増えた・減ったときだけ一覧を作り直す（検出は重いため、ほかの変更では作り直さない）。</summary>
         void OnProjectChanged()
@@ -180,6 +217,7 @@ namespace Syebun.FbxPatchManager.UI
             var now = new HashSet<string>(FindPatchPaths());
             var shown = new HashSet<string>(_entries.SelectMany(e => new[] { e.Path }.Concat(e.OlderPaths)));
             if (!now.SetEquals(shown)) RefreshList();
+            EnsureShownExists();
         }
 
         static IEnumerable<string> FindPatchPaths() => AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))
@@ -205,6 +243,13 @@ namespace Syebun.FbxPatchManager.UI
             var e = _entries[index];
             var name = item.Q<Label>("name");
             var state = item.Q<Label>("state");
+            if (e.Asset == null)
+            {
+                // 取り込み直しの途中などで、古いアセットが破棄されている。次の作り直しまで名前だけ出す。
+                name.text = Path.GetFileName(e.Path);
+                state.text = "";
+                return;
+            }
             if (e.Invalid)
             {
                 name.text = Path.GetFileName(e.Path);
@@ -212,7 +257,7 @@ namespace Syebun.FbxPatchManager.UI
                 state.style.color = new Color(0.9f, 0.4f, 0.4f);
                 return;
             }
-            name.text = $"{e.Asset.DisplayName}  v{e.Asset.Version}";
+            name.text = $"{e.Asset.DisplayName}  {PatchVersions.Display(e.Asset.Version)}";
             if (e.Error != null)
             {
                 state.text = L.Tr("manager.error");
@@ -251,7 +296,8 @@ namespace Syebun.FbxPatchManager.UI
             {
                 for (var i = 0; i < groups.Count; i++)
                 {
-                    var ordered = groups[i].OrderByDescending(x => SemVer.TryParse(x.asset.Version, out var v) ? v : default).ToList();
+                    // 新しい順。新旧はマニフェストの並び順（versionOrder）で、ない古いパッチはSemVerで比べる。
+                    var ordered = groups[i].OrderByDescending(x => x.asset.Manifest, Comparer<PatchManifest>.Create(PatchVersions.Compare)).ToList();
                     var newest = ordered[0];
                     if (filterSet != null && !groups[i].Any(x => filterSet.Contains(x.path))) continue;
                     EditorUtility.DisplayProgressBar(L.Tr("progress.title"), L.Tr("manager.detecting", newest.asset.DisplayName), (float)i / groups.Count);

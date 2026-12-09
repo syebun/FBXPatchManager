@@ -2,11 +2,13 @@ using System;
 using System.IO;
 using System.Linq;
 using Syebun.FbxPatchManager.Core;
+using Syebun.FbxPatchManager.Core.Manifest;
 using Syebun.FbxPatchManager.Importing;
 using Syebun.FbxPatchManager.Localization;
 using Syebun.FbxPatchManager.Logging;
 using Syebun.FbxPatchManager.Prefabs;
 using Syebun.FbxPatchManager.Services;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -39,6 +41,16 @@ namespace Syebun.FbxPatchManager.UI
         void OnEnable()
         {
             if (_model == null) _model = new PrefabGeneratorModel();
+            PatchImportWatcher.PatchesChanged += OnPatchesChanged;
+        }
+
+        void OnDisable() => PatchImportWatcher.PatchesChanged -= OnPatchesChanged;
+
+        /// <summary>使っているパッチが上書きされたら、新しい内容を読み直す。</summary>
+        void OnPatchesChanged(IReadOnlyCollection<string> paths)
+        {
+            _model?.ReloadPatch(paths);
+            Repaint();
         }
 
         void OnGUI()
@@ -53,7 +65,7 @@ namespace Syebun.FbxPatchManager.UI
             var output = ModelField(L.Tr("prefabGen.output"), _model.OutputPath);
             if (output != _model.OutputPath) _model.SetOutput(output);
             if (_model.Record != null)
-                EditorGUILayout.LabelField(" ", L.Tr("prefabGen.fromRecord", _model.Record.PatchId, _model.Record.PatchVersion), EditorStyles.miniLabel);
+                EditorGUILayout.LabelField(" ", L.Tr("prefabGen.fromRecord", _model.Record.PatchId, PatchVersions.Display(_model.Record.PatchVersion)), EditorStyles.miniLabel);
 
             EditorGUILayout.Space();
             DrawSources();
