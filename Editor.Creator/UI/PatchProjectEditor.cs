@@ -19,6 +19,26 @@ namespace Syebun.FbxPatchManager.Creator.UI
     [CustomEditor(typeof(PatchProject))]
     public sealed class PatchProjectEditor : UnityEditor.Editor
     {
+        // 差分作成の準備ができているか（hdiffz.dllを探すなど重い）。再描画ごとには調べず、
+        // プロジェクトが変わったときと、設定画面から戻ったとき（数秒おき）に調べ直す。
+        static (bool ready, string label, string detail)? _creatorStatus;
+        static double _creatorCheckedAt;
+
+        [InitializeOnLoadMethod]
+        static void InitCreatorStatus() => EditorApplication.projectChanged += () => _creatorStatus = null;
+
+        static (bool ready, string label, string detail) CreatorStatus()
+        {
+            if (_creatorStatus.HasValue && EditorApplication.timeSinceStartup - _creatorCheckedAt < 5) return _creatorStatus.Value;
+            var creators = FpmServices.Discover<IDiffCreator>().ToList();
+            var creator = creators.FirstOrDefault(c => c.IsAvailable(out _)) ?? creators.FirstOrDefault();
+            _creatorStatus = creator != null && creator.IsAvailable(out var where)
+                ? (true, L.Tr("creator.creatorReady", creator.Name), where)
+                : (false, L.Tr("creator.creatorMissing") + (creator != null ? "\n" + WhyNot(creator) : ""), L.Tr("creator.creatorMissing") + (creator != null ? "\n" + WhyNot(creator) : ""));
+            _creatorCheckedAt = EditorApplication.timeSinceStartup;
+            return _creatorStatus.Value;
+        }
+
         static readonly string[] Modes = { ApplyModes.Overwrite, ApplyModes.Separate };
         static readonly string[] Types = { TargetTypes.Fbx, TargetTypes.Texture };
 
@@ -169,7 +189,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                     if (!TargetFiles.Matches(b.path, p.target.type))
                         EditorGUILayout.HelpBox(L.Tr("creator.typeMismatchExisting", TargetFiles.DisplayName(p.target.type)), MessageType.Warning);
                     var full = CreatorPaths.Resolve(b.path);
-                    var exists = full != null && File.Exists(full);
+                    var exists = full != null && FileStatCache.Exists(full);
                     FpmGui.Info(" ", exists ? $"{Size(b.size)}  SHA-256 {Short(b.sha256)}" : L.Tr("creator.missing"));
                     if (!string.IsNullOrEmpty(b.importedDiffPath))
                         FpmGui.Info(" ", L.Tr("creator.importedDiff", b.importedDiffPath));
@@ -292,9 +312,9 @@ namespace Syebun.FbxPatchManager.Creator.UI
                     var modified = item.FindPropertyRelative("modifiedPath");
                     PathField(L.Tr("creator.modified"), modified, p.target.type);
                     var full = CreatorPaths.Resolve(modified.stringValue);
-                    var exists = full != null && File.Exists(full);
+                    var exists = full != null && FileStatCache.Exists(full);
                     if (!string.IsNullOrEmpty(modified.stringValue) || info.IsBuilt)
-                        FpmGui.Info(" ", exists ? Size(new FileInfo(full).Length) : L.Tr("creator.missing"));
+                        FpmGui.Info(" ", exists ? Size(FileStatCache.Length(full)) : L.Tr("creator.missing"));
                     EditorGUILayout.PropertyField(item.FindPropertyRelative("notes"), new GUIContent(L.Tr("creator.releaseNotes")));
                     if (info.IsBuilt)
                     {
@@ -364,12 +384,11 @@ namespace Syebun.FbxPatchManager.Creator.UI
             if (string.IsNullOrWhiteSpace(p.buildFolder))
                 FpmGui.Info(" ", L.Tr("creator.buildFolderDefault", FpmPaths.ToProjectRelative(PatchBuilder.OutputFolder(p))));
 
-            var creator = FpmServices.Discover<IDiffCreator>().FirstOrDefault(c => c.IsAvailable(out _)) ??
-                          FpmServices.Discover<IDiffCreator>().FirstOrDefault();
-            if (creator != null && creator.IsAvailable(out var where))
-                FpmGui.Info(L.Tr("creator.creatorReady", creator.Name), where);
+            var creatorStatus = CreatorStatus();
+            if (creatorStatus.ready)
+                FpmGui.Info(creatorStatus.label, creatorStatus.detail);
             else
-                EditorGUILayout.HelpBox(L.Tr("creator.creatorMissing") + (creator != null ? "\n" + WhyNot(creator) : ""), MessageType.Warning);
+                EditorGUILayout.HelpBox(creatorStatus.detail, MessageType.Warning);
 
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -382,7 +401,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                         Build(p);
                     }
                 }
-                using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(p.lastBuildPath) || !File.Exists(CreatorPaths.Resolve(p.lastBuildPath))))
+                using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(p.lastBuildPath) || !FileStatCache.Exists(CreatorPaths.Resolve(p.lastBuildPath))))
                 {
                     if (GUILayout.Button(L.Tr("creator.testApply"), GUILayout.Height(28))) TestApply(p);
                 }

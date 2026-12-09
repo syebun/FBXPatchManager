@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
@@ -36,9 +37,24 @@ namespace Syebun.FbxPatchManager.UI
         /// 指定の幅に収まるよう、文字に改行を入れる。IMGUIの折り返しは空白でしか切れず、
         /// 空白のない長いパスが右端で見切れるため、「/」「\」「_」「.」や空白の後ろでも切る。それでも長い部分は文字単位で切る。
         /// </summary>
+        // 折り返しは文字の幅を何度も測るため重い。同じ文字・同じスタイル・同じ幅の結果を使い回す（再描画ごとに測らない）。
+        static readonly Dictionary<(string text, GUIStyle style, int width), string> WrapCache = new Dictionary<(string, GUIStyle, int), string>();
+        const int WrapCacheLimit = 2048;
+
         public static string Wrap(string text, GUIStyle style, float width)
         {
-            if (string.IsNullOrEmpty(text) || width <= 0 || style.CalcSize(new GUIContent(text)).x <= width) return text;
+            if (string.IsNullOrEmpty(text) || width <= 0) return text;
+            var key = (text, style, (int)width);
+            if (WrapCache.TryGetValue(key, out var cached)) return cached;
+            if (WrapCache.Count >= WrapCacheLimit) WrapCache.Clear();
+            var wrapped = WrapUncached(text, style, width);
+            WrapCache[key] = wrapped;
+            return wrapped;
+        }
+
+        static string WrapUncached(string text, GUIStyle style, float width)
+        {
+            if (style.CalcSize(new GUIContent(text)).x <= width) return text;
             var result = new StringBuilder();
             foreach (var paragraph in text.Split('\n'))
             {

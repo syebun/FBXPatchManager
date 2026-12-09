@@ -71,10 +71,26 @@ namespace Syebun.FbxPatchManager.Creator.DiffCreation
         }
 
         /// <summary>設定のパス、なければプロジェクトのAssets・Packagesから hdiffz.dll を探す。</summary>
+        // プロジェクト全体を探すのは重い（パッチプロジェクトのインスペクターが再描画ごとに呼ぶ）。
+        // 見つけた結果を覚えておき、プロジェクトに変更があったら探し直す。
+        static string _found;
+        static bool _searched;
+
+        [UnityEditor.InitializeOnLoadMethod]
+        static void Init() => UnityEditor.EditorApplication.projectChanged += () => _searched = false;
+
         public static string FindDll()
         {
             var configured = FpmSettings.HDiffzPath;
             if (!string.IsNullOrEmpty(configured) && File.Exists(configured)) return Path.GetFullPath(configured);
+            if (_searched && (_found == null || File.Exists(_found))) return _found;
+            _found = SearchProject();
+            _searched = true;
+            return _found;
+        }
+
+        static string SearchProject()
+        {
             foreach (var root in new[] { "Assets", "Packages" })
             {
                 var dir = Path.Combine(FpmPaths.ProjectRoot, root);
