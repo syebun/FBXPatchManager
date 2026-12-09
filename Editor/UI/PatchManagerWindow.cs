@@ -189,7 +189,7 @@ namespace Syebun.FbxPatchManager.UI
         {
             if (!_loaded || _list == null) return;
             RefreshList();
-            if (_panel == null || EnsureShownExists()) return;
+            if (_panel == null || EnsureShownExists(paths)) return;
             var shown = _panel.PatchPath;
             if (!string.IsNullOrEmpty(shown) && paths.Contains(shown, StringComparer.OrdinalIgnoreCase)) _panel.Reload();
         }
@@ -199,10 +199,30 @@ namespace Syebun.FbxPatchManager.UI
         /// フォルダごと消したときは、中の.fbxpatchが個別に知らされないことがあるため、ここで確かめる。
         /// </summary>
         /// <returns>出すパッチを替えたか</returns>
-        bool EnsureShownExists()
+        /// <param name="preferred">右側が空のときに優先して出すパッチ（追加されたものなど）</param>
+        bool EnsureShownExists(IEnumerable<string> preferred = null)
         {
-            var shown = _panel?.PatchPath;
-            if (string.IsNullOrEmpty(shown) || AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(shown) != null) return false;
+            if (_panel == null) return false;
+            var shown = _panel.PatchPath;
+            if (string.IsNullOrEmpty(shown))
+            {
+                // 何も出していない（パッチが1つもなかった）ところへパッチが増えたら、それを出す。
+                if (_entries.Count == 0) return false;
+                var added = preferred?.Select(p => _entries.FirstOrDefault(e => string.Equals(e.Path, p, StringComparison.OrdinalIgnoreCase)))
+                    .FirstOrDefault(e => e != null && !e.Invalid);
+                var pick = added ?? _entries.FirstOrDefault(e => !e.Invalid) ?? _entries[0];
+                Select(pick.Path, null);
+                return true;
+            }
+            if (AssetDatabase.LoadAssetAtPath<FbxPatchAsset>(shown) != null)
+            {
+                // 出しているパッチより新しい版が追加され、一覧では古い版にまとめられた。新しい版を出す。
+                if (_entries.Any(e => string.Equals(e.Path, shown, StringComparison.OrdinalIgnoreCase))) return false;
+                var newer = _entries.FirstOrDefault(e => e.OlderPaths.Any(p => string.Equals(p, shown, StringComparison.OrdinalIgnoreCase)));
+                if (newer == null) return false;
+                Select(newer.Path, null);
+                return true;
+            }
             var first = _entries.FirstOrDefault(e => !e.Invalid);
             selectedPath = null;
             if (first != null) Select(first.Path, null);
@@ -216,8 +236,9 @@ namespace Syebun.FbxPatchManager.UI
             if (!_loaded || _list == null) return;
             var now = new HashSet<string>(FindPatchPaths());
             var shown = new HashSet<string>(_entries.SelectMany(e => new[] { e.Path }.Concat(e.OlderPaths)));
+            var added = now.Except(shown).ToList();
             if (!now.SetEquals(shown)) RefreshList();
-            EnsureShownExists();
+            EnsureShownExists(added);
         }
 
         static IEnumerable<string> FindPatchPaths() => AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))

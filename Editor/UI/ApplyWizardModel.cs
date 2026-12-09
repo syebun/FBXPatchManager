@@ -106,6 +106,11 @@ namespace Syebun.FbxPatchManager.UI
             hasher.Flush();
             Status = PatchStateEvaluator.Evaluate(Detection, Record, catalog);
 
+            // 更新できるときは、前の版の出力をそのまま新しい版にする（元のFBXを上書き）のを既定にする。
+            // 利用者が出力方法を選んでいれば、それを優先する。
+            if (!_modeChosen)
+                Mode = Status.State == TargetState.UpdateAvailable ? ApplyModes.Overwrite : (Manifest.DefaultMode ?? ApplyModes.Overwrite);
+
             // 前回別ファイルで出力していれば、同じ場所へ更新する（GUIDを保ち、生成Prefabの参照が続くように）。
             if (!_outputChosen && Record != null && Record.Mode == ApplyModes.Separate && !string.IsNullOrEmpty(Record.OutputPath))
             {
@@ -117,6 +122,16 @@ namespace Syebun.FbxPatchManager.UI
 
         /// <summary>利用者が出力先を変えたか（変えていれば、再検出で上書きしない）。</summary>
         bool _outputChosen;
+
+        /// <summary>利用者が出力方法を選んだか（選んでいれば、再検出で既定に戻さない）。</summary>
+        bool _modeChosen;
+
+        /// <summary>利用者が出力方法を選ぶ。</summary>
+        public void ChooseMode(string mode)
+        {
+            Mode = mode;
+            _modeChosen = true;
+        }
 
         public void ChooseOutput(string folder, string fileName)
         {

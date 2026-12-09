@@ -14,6 +14,8 @@ using Syebun.FbxPatchManager.Creator.Building;
 using Syebun.FbxPatchManager.Creator.DiffCreation;
 using Syebun.FbxPatchManager.Services;
 using Syebun.FbxPatchManager.Importing;
+using Syebun.FbxPatchManager.Core.State;
+using Syebun.FbxPatchManager.UI;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -242,6 +244,37 @@ namespace Syebun.FbxPatchManager.Tests
             Assert.IsTrue(File.Exists(result.PackagePath));
             var output = Apply(result.PackagePath, basePath);
             Assert.AreEqual(Sha256Hasher.ComputeFile(mod), Sha256Hasher.ComputeFile(FpmPaths.ToFull(output)));
+        }
+
+        /// <summary>
+        /// 更新できる（前の版の出力がある）ときは、パッチの既定が別ファイル出力でも、出力方法の既定を上書きにする。
+        /// 利用者が出力方法を選んだら、再検出しても戻さない。
+        /// </summary>
+        [Test]
+        public void UpdateAvailable_DefaultsToOverwrite()
+        {
+            var basePath = WriteAsset("base.png", Png(0));
+            var v1 = _assets.Full("v1.bin");
+            var v2 = _assets.Full("v2.bin");
+            File.WriteAllBytes(v1, Png(2));
+            File.WriteAllBytes(v2, Png(3));
+            var project = CreateProject(basePath, v1);
+            project.buildFolder = _assets.Path_("builds");
+            var builder = new PatchBuilder(new ManagedDiffCreator { ShowProgress = false }, FpmServices.Engine);
+            var first = builder.Build(project, new AlwaysContinue());
+            Apply(first.PackagePath, basePath);
+
+            project.versions.Add(new VersionInfo { version = "1.1.0", modifiedPath = v2 });
+            var second = FpmPaths.ToProjectRelative(builder.Build(project, new AlwaysContinue()).PackagePath);
+            var model = ApplyWizardModel.Load(second);
+            Assert.AreEqual(ApplyModes.Separate, model.Mode, "patch default");
+            model.Detect();
+            Assert.AreEqual(TargetState.UpdateAvailable, model.Status.State);
+            Assert.AreEqual(ApplyModes.Overwrite, model.Mode, "update defaults to overwrite");
+
+            model.ChooseMode(ApplyModes.Separate);
+            model.Detect();
+            Assert.AreEqual(ApplyModes.Separate, model.Mode, "user's choice is kept");
         }
 
         /// <summary>

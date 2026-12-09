@@ -8,7 +8,6 @@
   "wizard.notDetected": "Not detected yet.",
   "wizard.source": "Source: {0}  ({1})",
   "wizard.manual": "Specify manually",
-  "wizard.manual.check": "Check",
   "wizard.redetect": "Re-detect",
   "wizard.mode": "Output",
   "wizard.mode.overwrite": "Overwrite the original FBX",

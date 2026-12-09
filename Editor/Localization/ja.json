@@ -8,7 +8,6 @@
   "wizard.notDetected": "まだ検出していません。",
   "wizard.source": "適用元: {0}  ({1})",
   "wizard.manual": "手動で指定",
-  "wizard.manual.check": "照合",
   "wizard.redetect": "再検出",
   "wizard.mode": "出力方法",
   "wizard.mode.overwrite": "元のFBXを上書き",

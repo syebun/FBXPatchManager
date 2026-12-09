@@ -117,10 +117,15 @@ namespace Syebun.FbxPatchManager.UI
             var manualRow = new VisualElement();
             _manualField = new ObjectField(L.Tr("wizard.manual")) { objectType = typeof(UnityEngine.Object), allowSceneObjects = false, style = { flexGrow = 1 } };
             Shrinkable(_manualField);
+            // ファイルを指定したら、その場で照合する。外したら自動の検出に戻す。
+            _manualField.RegisterValueChangedCallback(e =>
+            {
+                if (e.newValue != null) OnManualCheck();
+                else if (e.previousValue != null) OnRedetect();
+            });
             manualRow.Add(_manualField);
             var manualButtons = Row();
             manualButtons.style.justifyContent = Justify.FlexEnd;
-            manualButtons.Add(Fixed(new Button(OnManualCheck) { text = L.Tr("wizard.manual.check") }));
             manualButtons.Add(Fixed(new Button(OnRedetect) { text = L.Tr("wizard.redetect") }));
             manualRow.Add(manualButtons);
             body.Add(manualRow);
@@ -131,7 +136,7 @@ namespace Syebun.FbxPatchManager.UI
             _mode.RegisterValueChangedCallback(e =>
             {
                 if (_model == null || e.newValue < 0) return;
-                _model.Mode = ModeValues[e.newValue];
+                _model.ChooseMode(ModeValues[e.newValue]);
                 // 上書きと別ファイル出力で、候補を探す元ファイルが違うことがあるため探し直す。
                 _model.LoadPrefabCandidates();
                 RefreshView();
@@ -517,6 +522,7 @@ namespace Syebun.FbxPatchManager.UI
             return EditorUtility.DisplayDialog(L.Tr("confirm.title"), message, L.Tr("confirm.ok"), L.Tr("confirm.cancel"));
         }
 
+        /// <summary>手動で指定したファイルを適用元として照合する（ファイルを指定したときに呼ばれる）。</summary>
         void OnManualCheck()
         {
             if (_model?.Manifest == null || _manualField.value == null) return;
@@ -536,7 +542,7 @@ namespace Syebun.FbxPatchManager.UI
 
         void OnRedetect()
         {
-            _manualField.value = null;
+            _manualField.SetValueWithoutNotify(null);
             Reload();
         }
 
