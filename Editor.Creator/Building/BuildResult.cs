@@ -24,6 +24,8 @@ namespace Syebun.FbxPatchManager.Creator.Building
         public double Ratio;
         /// <summary>取り込んだ既存差分を使ったか。</summary>
         public bool Imported;
+        /// <summary>画像専用の差分か（falseならHDiffPatch形式）。</summary>
+        public bool Image;
     }
 
     /// <summary>ビルド中の進捗表示と確認。画面ではダイアログ、テストでは固定の答えを返す。</summary>

@@ -188,6 +188,11 @@ namespace Syebun.FbxPatchManager.Creator
         /// <summary>生成するPrefabのマテリアルスロットに設定するマテリアル。</summary>
         public List<MaterialSlotInfo> materialMap = new List<MaterialSlotInfo>();
 
+        /// <summary>（テクスチャ）PNGどうしなら、画像専用の差分を使う。小さくならないときや使えないときは従来の方式で作る。</summary>
+        public bool imageDiff = true;
+        /// <summary>（画像専用の差分）全チャンネルの差が1以下の画素を、1つ目の元画像に合わせる。</summary>
+        public bool ignoreTinyDifferences;
+
         // 0.2.0までの改変ファイル。PatchProjectの読み込み時に versions へ移す。
         [UnityEngine.Serialization.FormerlySerializedAs("modifiedPath"), SerializeField, HideInInspector]
         internal string legacyModifiedPath = "";
@@ -246,8 +251,29 @@ namespace Syebun.FbxPatchManager.Creator
         public long builtOutputSize;
         public string builtOutputSha256 = "";
         public List<DiffSizeInfo> builtDiffs = new List<DiffSizeInfo>();
+        /// <summary>ビルドしたときの改変ファイルのハッシュ。空なら出力と同じ（出力＝改変ファイルだった以前の記録）。</summary>
+        public string builtSourceSha256 = "";
+        /// <summary>画像専用の差分でビルドしたときの、出力の作り方。</summary>
+        public ImageRecipe builtImage = new ImageRecipe();
 
         public bool IsBuilt => !string.IsNullOrEmpty(builtOutputSha256);
+    }
+
+    /// <summary>
+    /// 画像専用の差分での、改変ファイルから出力ファイル（書き直したPNG）を作る条件。
+    /// 同じ条件なら必ず同じファイルになるので、古い版の出力をあとから作り直して、更新用の差分のベースにできる。
+    /// </summary>
+    [Serializable]
+    public sealed class ImageRecipe
+    {
+        /// <summary>PNGの書き出しの版（PngWriter）。0なら画像専用の差分を使っていない（出力は改変ファイルそのもの）。</summary>
+        public int pngWriter;
+        /// <summary>無視した差の大きさ（0なら無視していない）。</summary>
+        public int tolerance;
+        /// <summary>差を無視するときに合わせた元画像のハッシュ。</summary>
+        public string referenceSha256 = "";
+
+        public bool IsUsed => pngWriter > 0;
     }
 
     [Serializable]

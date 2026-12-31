@@ -110,6 +110,8 @@ namespace Syebun.FbxPatchManager.Tests
             p.target.type = TargetTypes.Texture;
             p.target.key = "tex";
             p.target.outputFileName = "tex_mod.png";
+            // ここでは従来の方式（出力＝改変ファイルそのもの）を確かめる。画像専用の差分はImageDiffBuildTestsで見る。
+            p.target.imageDiff = false;
             p.bases.Add(new BaseInfo { label = "Ver1.0", path = basePath, hintPath = basePath, hintFileName = Path.GetFileName(basePath) });
             AssetDatabase.CreateAsset(p, _assets.Path_("project.asset"));
             return p;
@@ -418,7 +420,7 @@ namespace Syebun.FbxPatchManager.Tests
             var wizardsBefore = Resources.FindObjectsOfTypeAll<UI.PatchManagerWindow>().Length;
             var result = PatchBuilder.CreateDefault().Build(project, new AlwaysContinue());
             var assetPath = FpmPaths.ToProjectRelative(result.PackagePath);
-            Assert.AreEqual($"{_assets.Folder}/{_id}_1.0.0.fbxpatch", assetPath);
+            Assert.AreEqual($"{_assets.Folder}/{_id}_1.0.0.texpatch", assetPath);
             Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<Importing.FbxPatchAsset>(assetPath), "imported as a patch asset");
             Assert.AreEqual(wizardsBefore, Resources.FindObjectsOfTypeAll<UI.PatchManagerWindow>().Length, "the patch manager must not open for the creator's own build");
         }

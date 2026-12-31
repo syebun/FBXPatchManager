@@ -230,7 +230,7 @@ namespace Syebun.FbxPatchManager.UI
             return true;
         }
 
-        /// <summary>プロジェクト内の.fbxpatchが増えた・減ったときだけ一覧を作り直す（検出は重いため、ほかの変更では作り直さない）。</summary>
+        /// <summary>プロジェクト内のパッチが増えた・減ったときだけ一覧を作り直す（検出は重いため、ほかの変更では作り直さない）。</summary>
         void OnProjectChanged()
         {
             if (!_loaded || _list == null) return;
@@ -243,7 +243,7 @@ namespace Syebun.FbxPatchManager.UI
 
         static IEnumerable<string> FindPatchPaths() => AssetDatabase.FindAssets("t:" + nameof(FbxPatchAsset))
             .Select(AssetDatabase.GUIDToAssetPath)
-            .Where(p => p.EndsWith(PatchPackage.Extension, StringComparison.OrdinalIgnoreCase));
+            .Where(PatchPackage.IsPatchFile);
 
         void OnFocus()
         {
@@ -318,7 +318,10 @@ namespace Syebun.FbxPatchManager.UI
                 for (var i = 0; i < groups.Count; i++)
                 {
                     // 新しい順。新旧はマニフェストの並び順（versionOrder）で、ない古いパッチはSemVerで比べる。
-                    var ordered = groups[i].OrderByDescending(x => x.asset.Manifest, Comparer<PatchManifest>.Create(PatchVersions.Compare)).ToList();
+                    var ordered = groups[i].OrderByDescending(x => x.asset.Manifest, Comparer<PatchManifest>.Create(PatchVersions.Compare))
+                        // 同じ版なら、種別に合う拡張子のもの（テクスチャを.fbxpatchで配っていた頃のファイルより、新しい.texpatch）を使う。
+                        .ThenByDescending(x => x.path.EndsWith(PatchPackage.ExtensionFor(x.asset.Manifest.Target.Type), StringComparison.OrdinalIgnoreCase))
+                        .ToList();
                     var newest = ordered[0];
                     if (filterSet != null && !groups[i].Any(x => filterSet.Contains(x.path))) continue;
                     EditorUtility.DisplayProgressBar(L.Tr("progress.title"), L.Tr("manager.detecting", newest.asset.DisplayName), (float)i / groups.Count);
@@ -394,10 +397,10 @@ namespace Syebun.FbxPatchManager.UI
             RefreshList();
         }
 
-        /// <summary>ディスク上の.fbxpatchをAssets/FBXPatches/へコピーして取り込む（外部仕様書5.2）。</summary>
+        /// <summary>ディスク上のパッチをAssets/FBXPatches/へコピーして取り込む（外部仕様書5.2）。</summary>
         void ImportFromDisk()
         {
-            var file = EditorUtility.OpenFilePanel(L.Tr("manager.import"), "", "fbxpatch");
+            var file = EditorUtility.OpenFilePanelWithFilters(L.Tr("manager.import"), "", new[] { "FBX Patch Manager", "fbxpatch,texpatch" });
             if (string.IsNullOrEmpty(file)) return;
             const string folder = "Assets/FBXPatches";
             if (!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets", "FBXPatches");

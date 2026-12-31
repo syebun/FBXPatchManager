@@ -20,7 +20,7 @@ namespace Syebun.FbxPatchManager.UI
 
         static string SelectedPath => Selection.activeObject != null ? AssetDatabase.GetAssetPath(Selection.activeObject) : null;
 
-        static bool IsPatch(string path) => path != null && path.EndsWith(PatchPackage.Extension, StringComparison.OrdinalIgnoreCase);
+        static bool IsPatch(string path) => PatchPackage.IsPatchFile(path);
 
         [MenuItem(Root + "Find Patches for This File", true)]
         static bool ValidateFind() => SelectedPath != null && TargetExtensions.Contains(Path.GetExtension(SelectedPath).ToLowerInvariant());

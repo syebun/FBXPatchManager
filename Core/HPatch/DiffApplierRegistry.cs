@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Syebun.FbxPatchManager.Core.Abstractions;
+using Syebun.FbxPatchManager.Core.ImageDiff;
 
 namespace Syebun.FbxPatchManager.Core.HPatch
 {
@@ -27,6 +28,7 @@ namespace Syebun.FbxPatchManager.Core.HPatch
         {
             var registry = new DiffApplierRegistry();
             registry.Register(new HDiffSf20Applier());
+            registry.Register(new ImageDiffApplier());
             return registry;
         }
     }

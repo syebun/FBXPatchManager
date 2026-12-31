@@ -3,6 +3,7 @@
     "rootNamespace": "Syebun.FbxPatchManager.Tests",
     "references": [
         "jp.syebun.fbx-patch-manager.core",
+        "jp.syebun.fbx-patch-manager.core.tests",
         "jp.syebun.fbx-patch-manager.editor",
         "jp.syebun.fbx-patch-manager.editor.creator",
         "UnityEngine.TestRunner",

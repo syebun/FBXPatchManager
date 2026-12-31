@@ -6,11 +6,21 @@ using Syebun.FbxPatchManager.Core.Manifest;
 
 namespace Syebun.FbxPatchManager.Core.Package
 {
-    /// <summary>.fbxpatch（ZIP）を読む。マニフェストを検証し、差分を一時ファイルへ取り出す。</summary>
+    /// <summary>パッチ（.fbxpatch・.texpatch。中身はどちらも同じ形式のZIP）を読む。マニフェストを検証し、差分を一時ファイルへ取り出す。</summary>
     public sealed class PatchPackage : IDisposable
     {
         public const string ManifestEntry = "manifest.json";
-        public const string Extension = ".fbxpatch";
+        /// <summary>FBXのパッチの拡張子。0.9.0まではテクスチャのパッチもこの拡張子だったので、中身がテクスチャでも読む。</summary>
+        public const string FbxExtension = ".fbxpatch";
+        /// <summary>テクスチャのパッチの拡張子。</summary>
+        public const string TextureExtension = ".texpatch";
+
+        /// <summary>ターゲットの種別に合う、パッチの拡張子。</summary>
+        public static string ExtensionFor(string targetType) => targetType == TargetTypes.Texture ? TextureExtension : FbxExtension;
+
+        /// <summary>拡張子がパッチのものか。</summary>
+        public static bool IsPatchFile(string path) => path != null &&
+            (path.EndsWith(FbxExtension, StringComparison.OrdinalIgnoreCase) || path.EndsWith(TextureExtension, StringComparison.OrdinalIgnoreCase));
 
         readonly FileStream _file;
         readonly ZipArchive _zip;
@@ -53,7 +63,7 @@ namespace Syebun.FbxPatchManager.Core.Package
             {
                 zip?.Dispose();
                 file?.Dispose();
-                throw new FpmException(FpmErrorCode.E07ManifestInvalid, "not a valid .fbxpatch (zip): " + e.Message, e);
+                throw new FpmException(FpmErrorCode.E07ManifestInvalid, "not a valid patch (zip): " + e.Message, e);
             }
             catch (IOException e)
             {

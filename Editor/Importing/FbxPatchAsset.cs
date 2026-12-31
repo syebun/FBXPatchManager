@@ -5,10 +5,10 @@ using UnityEngine;
 namespace Syebun.FbxPatchManager.Importing
 {
     /// <summary>
-    /// .fbxpatchのインポート結果。マニフェストの内容と検証結果だけを持ち、差分の中身は持たない
-    /// （適用時に.fbxpatchから直接読む）。
+    /// パッチ（.fbxpatch・.texpatch）のインポート結果。マニフェストの内容と検証結果だけを持ち、差分の中身は持たない
+    /// （適用時にパッチから直接読む）。
     /// </summary>
-    public sealed class FbxPatchAsset : ScriptableObject
+    public class FbxPatchAsset : ScriptableObject
     {
         [SerializeField] string manifestJson;
         [SerializeField] string patchId;

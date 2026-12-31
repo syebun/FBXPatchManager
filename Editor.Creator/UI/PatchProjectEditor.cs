@@ -118,8 +118,23 @@ namespace Syebun.FbxPatchManager.Creator.UI
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target.key"), new GUIContent(L.Tr("creator.targetKey")));
 
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target.outputFileName"), new GUIContent(L.Tr("creator.outputFileName")));
+            EditorGUILayout.LabelField(" ", L.Tr("creator.outputFileNameHint"), EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.PropertyField(serializedObject.FindProperty("target.importOverridesJson"), new GUIContent(L.Tr("creator.importOverrides")));
+            if (type.stringValue == TargetTypes.Texture) DrawImageDiff();
             EditorGUILayout.Space();
+        }
+
+        /// <summary>画像専用の差分（PNGのテクスチャだけ）の設定。</summary>
+        void DrawImageDiff()
+        {
+            var enabled = serializedObject.FindProperty("target.imageDiff");
+            FpmGui.Toggle(enabled, L.Tr("creator.imageDiff"));
+            FpmGui.Text(L.Tr("creator.imageDiffHint"), EditorStyles.wordWrappedMiniLabel);
+            using (new EditorGUI.DisabledScope(!enabled.boolValue))
+            {
+                FpmGui.Toggle(serializedObject.FindProperty("target.ignoreTinyDifferences"), L.Tr("creator.ignoreTiny"));
+                FpmGui.Text(L.Tr("creator.ignoreTinyHint"), EditorStyles.wordWrappedMiniLabel);
+            }
         }
 
         /// <summary>
@@ -438,7 +453,7 @@ namespace Syebun.FbxPatchManager.Creator.UI
                 var content = new ResultContent { Title = L.Tr("creator.buildDone", Path.GetFileName(result.PackagePath)) };
                 content.Lines.Add(L.Tr("creator.buildSummary", PatchVersions.Display(result.Version), Size(result.OutputSize), Short(result.OutputSha256), result.Seconds.ToString("0.0")));
                 foreach (var d in result.Diffs)
-                    content.Lines.Add($"・{d.Label} ({d.Kind}{(d.Imported ? ", imported" : "")}): {Size(d.Size)} ({d.Ratio * 100:0}%)");
+                    content.Lines.Add($"・{d.Label} ({d.Kind}{(d.Imported ? ", imported" : "")}{(d.Image ? ", " + L.Tr("creator.imageMethod") : "")}): {Size(d.Size)} ({Percent(d.Ratio)})");
                 content.Lines.AddRange(result.Notes);
                 content.Warnings.AddRange(result.Warnings);
                 content.Paths.Add(FpmPaths.ToProjectRelative(result.PackagePath));
@@ -478,6 +493,8 @@ namespace Syebun.FbxPatchManager.Creator.UI
         }
 
         static string Short(string sha) => string.IsNullOrEmpty(sha) ? "-" : sha.Substring(0, Math.Min(16, sha.Length));
+
+        static string Percent(double ratio) => (ratio * 100).ToString(ratio < 0.1 ? "0.0" : "0") + "%";
 
         static string Size(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.00} MB" : $"{bytes / 1024.0:0.0} KB";
     }

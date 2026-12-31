@@ -12,6 +12,9 @@ namespace Syebun.FbxPatchManager.Core
         public const int MinSupportedFormatVersion = 1;
         public const int MaxSupportedFormatVersion = 1;
 
+        /// <summary>画像専用の差分（FPMIMG10）を読める最初の版。この差分を含むパッチは、これより古いツールではE05になる。</summary>
+        public const string ImageDiffVersion = "0.10.0";
+
         /// <summary>package.jsonが見つからないときの版。この版のときは版の要件（E05）を判定しない。</summary>
         public const string UnknownVersion = "0.0.0";
 

@@ -6,7 +6,7 @@ using Syebun.FbxPatchManager.Core.Manifest;
 
 namespace Syebun.FbxPatchManager.Core.Package
 {
-    /// <summary>.fbxpatch（ZIP）を書き出す。一時ファイルに書いてから置き換える。</summary>
+    /// <summary>パッチ（ZIP）を書き出す。一時ファイルに書いてから置き換える。</summary>
     public static class PatchPackageWriter
     {
         /// <param name="files">パッケージ内のパス → 取り込む実ファイルのパス（差分、README、LICENSEなど）。</param>

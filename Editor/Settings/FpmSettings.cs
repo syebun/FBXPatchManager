@@ -153,7 +153,7 @@ namespace Syebun.FbxPatchManager.Settings
                     if (UI.FpmGui.Button(L.Tr("settings.clearHashCache")))
                         FpmServices.HashCache.Clear();
                 },
-                keywords = new HashSet<string>(new[] { "FBX", "Patch", "fbxpatch", "hdiffz", "VRChat" }),
+                keywords = new HashSet<string>(new[] { "FBX", "Patch", "fbxpatch", "texpatch", "hdiffz", "VRChat" }),
             };
         }
     }

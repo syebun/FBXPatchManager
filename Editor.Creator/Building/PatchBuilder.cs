@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using System.Threading;
 using Newtonsoft.Json.Linq;
 using Syebun.FbxPatchManager.Core;
 using Syebun.FbxPatchManager.Core.Hashing;
@@ -21,7 +20,8 @@ namespace Syebun.FbxPatchManager.Creator.Building
 {
     /// <summary>
     /// 配布者ビルド（外部仕様書7.4・内部設計書9.2）。全ベース分の差分を作り、利用者と同じC#実装で試し当てしてから
-    /// .fbxpatchに入れる。こうすると、配布する差分は必ず利用者側で当たる。
+    /// パッチ（FBXは.fbxpatch、テクスチャは.texpatch）に入れる。こうすると、配布する差分は必ず利用者側で当たる。
+    /// 差分の作り方はDiffSetBuilder、古い版の出力の用意はOlderOutputsにある。
     /// </summary>
     public sealed class PatchBuilder
     {
@@ -38,130 +38,100 @@ namespace Syebun.FbxPatchManager.Creator.Building
             new PatchBuilder(FpmServices.Discover<IDiffCreator>().FirstOrDefault(c => c.IsAvailable(out _)) ??
                              FpmServices.Discover<IDiffCreator>().FirstOrDefault(), FpmServices.Engine);
 
-        sealed class EffectiveBase
-        {
-            public string Label;
-            public string Kind;
-            public string FullPath;
-            public long Size;
-            public string Sha256;
-            public BaseInfo Info;
-        }
-
         public BuildResult Build(PatchProject project, IBuildInteraction ui)
         {
             var stopwatch = Stopwatch.StartNew();
             var version = project.BuildTarget()
                           ?? throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.noVersion"));
-            var result = new BuildResult { Version = version.version };
-            var temp = FpmPaths.CreateTempDirectory();
             FpmLog.Info($"build start: {project.Id} {version.version}");
-            try
-            {
-                // 1. 入力の検証
-                Step(ui, L.Tr("build.progress.validate"), 0f);
-                var modified = CreatorPaths.Resolve(version.modifiedPath);
-                ValidateBasics(project, version, modified);
-                var modifiedSha = Sha256Hasher.ComputeFile(modified);
-                var modifiedSize = new FileInfo(modified).Length;
-                var history = ValidateVersions(project, version, modifiedSha, result, ui);
-                result.OutputSha256 = modifiedSha;
-                result.OutputSize = modifiedSize;
-
-                // 2. ベースの確定（元FBXの各版＋それより古い版の改変FBX）
-                var bases = CollectBases(project, history, modifiedSha);
-                if (bases.Count == 0) throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.noBase"));
-                var options = ParseOptions(project.hdiffOptions);
-
-                // 3〜5. 差分の作成・試し当て・サイズ確認
-                var manifestBases = new List<PatchBase>();
-                var files = new Dictionary<string, string>();
-                for (var i = 0; i < bases.Count; i++)
-                {
-                    var b = bases[i];
-                    Step(ui, L.Tr("build.progress.diff", b.Label), 0.1f + 0.7f * i / bases.Count);
-                    var diffFile = Path.Combine(temp, $"{i}.hdiff");
-                    var imported = TryUseImported(b, diffFile, modifiedSha, temp);
-                    if (!imported)
-                    {
-                        if (_creator == null || !_creator.IsAvailable(out var reason))
-                            throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.noCreator", b.Label, _creator == null ? "-" : WhyUnavailable(_creator)));
-                        _creator.Create(b.FullPath, modified, diffFile, options, CancellationToken.None);
-                        Step(ui, L.Tr("build.progress.verify", b.Label), 0.1f + 0.7f * (i + 0.5f) / bases.Count);
-                        Verify(b, diffFile, modifiedSha, temp);
-                    }
-
-                    var diffSize = new FileInfo(diffFile).Length;
-                    var ratio = modifiedSize > 0 ? (double)diffSize / modifiedSize : 0;
-                    result.Diffs.Add(new BuiltDiff { Label = b.Label, Kind = b.Kind, Size = diffSize, Ratio = ratio, Imported = imported });
-                    if (ratio > project.sizeWarningRatio)
-                    {
-                        var detail = L.Tr("build.largeDiff", b.Label, (ratio * 100).ToString("0"), (project.sizeWarningRatio * 100).ToString("0"));
-                        result.Warn(FpmWarningCode.B03DiffTooLarge, detail);
-                        if (!ui.ConfirmWarning(FpmWarningCode.B03DiffTooLarge, detail)) throw new OperationCanceledException();
-                    }
-
-                    var entry = $"diffs/{i:00}_{CreatorPaths.Ascii(b.Label)}.hdiff";
-                    files[entry] = diffFile;
-                    manifestBases.Add(new PatchBase
-                    {
-                        Label = b.Label,
-                        Kind = b.Kind,
-                        Size = b.Size,
-                        Sha256 = b.Sha256,
-                        Diff = new DiffEntry { Path = entry, Size = diffSize, Sha256 = Sha256Hasher.ComputeFile(diffFile) },
-                        Hints = b.Kind == BaseKinds.Original ? Hints(b.Info) : null,
-                    });
-                }
-
-                // 6. マニフェスト
-                Step(ui, L.Tr("build.progress.package"), 0.85f);
-                var manifest = BuildManifest(project, version, modified, modifiedSize, modifiedSha, manifestBases, history);
-                if (project.readme != null)
-                {
-                    var readmePath = Path.Combine(temp, "README.md");
-                    File.WriteAllText(readmePath, project.readme.text);
-                    files["README.md"] = readmePath;
-                }
-
-                // 7. 書き出し（一時ファイルに書いてから移す）
-                var folder = OutputFolder(project);
-                Directory.CreateDirectory(folder);
-                var package = Path.Combine(folder, $"{FpmPaths.Sanitize(project.Id)}_{FpmPaths.Sanitize(version.version)}{PatchPackage.Extension}");
-                var assetPath = FpmPaths.ToProjectRelative(package);
-                var insideAssets = assetPath.StartsWith("Assets/", StringComparison.Ordinal);
-                // 配布者自身のプロジェクトでは、取り込み時に適用ウィザードを開かない。
-                if (insideAssets) Importing.PatchImportWatcher.Suppress(assetPath);
-                PatchPackageWriter.Write(package, manifest, files);
-                if (insideAssets) AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-                result.PackagePath = package;
-
-                // 8. 記録
-                Step(ui, L.Tr("build.progress.record"), 0.95f);
-                Record(version, result);
-                project.lastBuildPath = CreatorPaths.ToStored(package);
-                EditorUtility.SetDirty(project);
-                AssetDatabase.SaveAssetIfDirty(project);
-
-                result.Seconds = stopwatch.Elapsed.TotalSeconds;
-                FpmLog.Info($"build done: {FpmPaths.ToProjectRelative(package)} ({result.Seconds:0.0}s, {result.Diffs.Count} diffs)");
-                return result;
-            }
-            catch (FpmException e)
-            {
-                FpmLog.Error("build failed: " + e.Message);
-                throw;
-            }
-            finally
+            using (var c = new BuildContext(project, version, ui))
             {
                 try
                 {
-                    Directory.Delete(temp, true);
+                    Build(c);
                 }
-                catch (IOException)
+                catch (FpmException e)
                 {
+                    FpmLog.Error("build failed: " + e.Message);
+                    throw;
                 }
+                c.Result.Seconds = stopwatch.Elapsed.TotalSeconds;
+                FpmLog.Info($"build done: {FpmPaths.ToProjectRelative(c.Result.PackagePath)} ({c.Result.Seconds:0.0}s, {c.Result.Diffs.Count} diffs)");
+                return c.Result;
             }
+        }
+
+        void Build(BuildContext c)
+        {
+            // 1. 入力の検証
+            c.Step(L.Tr("build.progress.validate"), 0f);
+            c.Modified = CreatorPaths.Resolve(c.Version.modifiedPath);
+            Validate(c.Project, c.Version, c.Modified);
+            c.Options = ParseOptions(c.Project.hdiffOptions);
+            c.SourceSha256 = Sha256Hasher.ComputeFile(c.Modified);
+            var sourceChanged = c.Version.IsBuilt && !Sha256Hasher.Equal(BuildContext.SourceShaAtBuild(c.Version), c.SourceSha256);
+            if (sourceChanged) c.Confirm(FpmWarningCode.B02VersionContentChanged, L.Tr("build.sameVersionDifferent", c.VersionLabel));
+
+            // 2. ベースの確定（元FBXの各版＋それより古い版の出力）
+            c.Older = OlderOutputs.Collect(c);
+            c.Bases = CollectBases(c);
+            if (c.Bases.Count == 0) throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.noBase"));
+
+            // 3〜4. 差分の作成と試し当て
+            var set = new DiffSetBuilder(c, _creator, _engine).Create();
+            c.Result.OutputSha256 = set.OutputSha256;
+            c.Result.OutputSize = set.OutputSize;
+            c.Result.Notes.AddRange(set.Notes);
+            // 改変ファイルは前と同じでも、差分の方式や「±1の差を無視する」の設定が変わると出力ファイルは変わる。
+            if (c.Version.IsBuilt && !sourceChanged && !Sha256Hasher.Equal(c.Version.builtOutputSha256, set.OutputSha256))
+                c.Confirm(FpmWarningCode.B02VersionContentChanged, L.Tr("build.outputChanged", c.VersionLabel));
+
+            // 5. サイズの確認
+            foreach (var d in set.Diffs) CheckSize(c, set, d);
+
+            // 6. マニフェスト
+            c.Step(L.Tr("build.progress.package"), 0.9f);
+            var files = new Dictionary<string, string>();
+            var manifest = BuildManifest(c, set, files);
+            if (c.Project.readme != null)
+            {
+                files["README.md"] = Path.Combine(c.Temp, "README.md");
+                File.WriteAllText(files["README.md"], c.Project.readme.text);
+            }
+
+            // 7. 書き出し（一時ファイルに書いてから移す）
+            c.Result.PackagePath = WritePackage(c, manifest, files);
+
+            // 8. 記録
+            c.Step(L.Tr("build.progress.record"), 0.95f);
+            Record(c, set);
+        }
+
+        static void CheckSize(BuildContext c, DiffSet set, DiffFile d)
+        {
+            var ratio = set.OutputSize > 0 ? (double)d.Size / set.OutputSize : 0;
+            c.Result.Diffs.Add(new BuiltDiff { Label = d.Base.Label, Kind = d.Base.Kind, Size = d.Size, Ratio = ratio, Imported = d.Imported, Image = d.Image });
+            var limit = c.Project.sizeWarningRatio;
+            if (ratio > limit)
+                c.Confirm(FpmWarningCode.B03DiffTooLarge, L.Tr("build.largeDiff", d.Base.Label, (ratio * 100).ToString("0"), (limit * 100).ToString("0")));
+        }
+
+        static string WritePackage(BuildContext c, PatchManifest manifest, Dictionary<string, string> files)
+        {
+            var folder = OutputFolder(c.Project);
+            Directory.CreateDirectory(folder);
+            var name = Path.Combine(folder, $"{FpmPaths.Sanitize(c.Project.Id)}_{FpmPaths.Sanitize(c.Version.version)}");
+            var package = name + PatchPackage.ExtensionFor(c.Project.target.type);
+            // テクスチャも.fbxpatchで出していた頃のファイルが残っていると、配布で取り違えやすいので知らせる。
+            var old = name + PatchPackage.FbxExtension;
+            if (package != old && File.Exists(old)) c.Result.Notes.Add(L.Tr("build.oldExtension", Path.GetFileName(old), Path.GetFileName(package)));
+            var assetPath = FpmPaths.ToProjectRelative(package);
+            var insideAssets = assetPath.StartsWith("Assets/", StringComparison.Ordinal);
+            // 配布者自身のプロジェクトでは、取り込み時に適用ウィザードを開かない。
+            if (insideAssets) Importing.PatchImportWatcher.Suppress(assetPath);
+            PatchPackageWriter.Write(package, manifest, files);
+            if (insideAssets) AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+            return package;
         }
 
         /// <summary>
@@ -176,18 +146,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
             return CreatorPaths.Resolve(folder);
         }
 
-        static void Step(IBuildInteraction ui, string message, float progress)
-        {
-            if (ui.Progress(message, progress)) throw new OperationCanceledException();
-        }
-
-        static string WhyUnavailable(IDiffCreator creator)
-        {
-            creator.IsAvailable(out var reason);
-            return reason;
-        }
-
-        static void ValidateBasics(PatchProject p, VersionInfo v, string modified)
+        static void Validate(PatchProject p, VersionInfo v, string modified)
         {
             var errors = new List<string>();
             if (string.IsNullOrWhiteSpace(p.displayName)) errors.Add("displayName");
@@ -203,75 +162,17 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 if (string.IsNullOrWhiteSpace(m.rendererPath) && string.IsNullOrWhiteSpace(m.sourceMaterial)) errors.Add(L.Tr("build.materialNoTarget", i + 1));
                 if (m.slot >= 0 && string.IsNullOrWhiteSpace(m.rendererPath)) errors.Add(L.Tr("build.materialSlotNeedsRenderer", i + 1));
             }
+            var duplicated = p.versions.Where(x => x != null).GroupBy(x => (x.version ?? "").Trim()).FirstOrDefault(g => g.Count() > 1);
+            if (duplicated != null) errors.Add(L.Tr("build.duplicateVersion", PatchVersions.Display(duplicated.Key)));
             if (errors.Count > 0) throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", string.Join(", ", errors)));
         }
 
-        /// <summary>古い版の、履歴と旧版ベースに使う情報。</summary>
-        sealed class OlderVersion
+        /// <summary>差分の元にするファイルを集める。中身が同じものと、改変ファイルと同じ元ファイルは除く。</summary>
+        static List<BuildBase> CollectBases(BuildContext c)
         {
-            public VersionInfo Info;
-            public string FullPath;
-            public long Size;
-            public string Sha256;
-        }
-
-        /// <summary>
-        /// 版の一覧を検査する。版番号の重複と、古い版と同じ中身は入力の誤りとして止める（B01）。
-        /// 以前同じ版番号でビルドしたときと改変FBXの中身が違う場合はB02の警告とし、配布者に続行するかを確かめる。
-        /// 古い版の改変FBXのハッシュを集めて返す（ファイルが無ければ、ビルド時の記録を使う）。
-        /// </summary>
-        static List<OlderVersion> ValidateVersions(PatchProject p, VersionInfo target, string modifiedSha, BuildResult result, IBuildInteraction ui)
-        {
-            var duplicated = p.versions.Where(v => v != null).GroupBy(v => (v.version ?? "").Trim()).FirstOrDefault(g => g.Count() > 1);
-            if (duplicated != null)
-                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.duplicateVersion", PatchVersions.Display(duplicated.Key))));
-            if (target.IsBuilt && !Sha256Hasher.Equal(target.builtOutputSha256, modifiedSha))
-                ConfirmChanged(target, result, ui);
-
-            var older = new List<OlderVersion>();
-            foreach (var v in p.OlderThan(target))
-            {
-                var full = CreatorPaths.Resolve(v.modifiedPath);
-                var o = new OlderVersion { Info = v };
-                if (full != null && File.Exists(full))
-                {
-                    o.FullPath = full;
-                    o.Size = new FileInfo(full).Length;
-                    o.Sha256 = Sha256Hasher.ComputeFile(full);
-                    if (v.IsBuilt && !Sha256Hasher.Equal(v.builtOutputSha256, o.Sha256))
-                        ConfirmChanged(v, result, ui);
-                }
-                else if (v.IsBuilt)
-                {
-                    o.Size = v.builtOutputSize;
-                    o.Sha256 = v.builtOutputSha256;
-                    result.Notes.Add(L.Tr("build.previousMissing", PatchVersions.Display(v.version)));
-                }
-                else
-                {
-                    result.Notes.Add(L.Tr("build.previousSkipped", PatchVersions.Display(v.version)));
-                    continue;
-                }
-                if (Sha256Hasher.Equal(o.Sha256, modifiedSha))
-                    throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.invalidInput", L.Tr("build.sameOutput", PatchVersions.Display(v.version), PatchVersions.Display(target.version))));
-                older.Add(o);
-            }
-            return older;
-        }
-
-        /// <summary>B02：ビルド済みの版の改変FBXが、そのときと違う。続行しなければ中止する。</summary>
-        static void ConfirmChanged(VersionInfo v, BuildResult result, IBuildInteraction ui)
-        {
-            var detail = L.Tr("build.sameVersionDifferent", PatchVersions.Display(v.version));
-            result.Warn(FpmWarningCode.B02VersionContentChanged, detail);
-            FpmLog.Warn("B02: " + detail);
-            if (!ui.ConfirmWarning(FpmWarningCode.B02VersionContentChanged, detail)) throw new OperationCanceledException();
-        }
-
-        List<EffectiveBase> CollectBases(PatchProject p, List<OlderVersion> older, string modifiedSha)
-        {
-            var list = new List<EffectiveBase>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { modifiedSha };
+            var p = c.Project;
+            var list = new List<BuildBase>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { c.SourceSha256 };
             foreach (var info in p.bases)
             {
                 var full = CreatorPaths.Resolve(info.path);
@@ -283,16 +184,18 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 info.sha256 = sha;
                 info.size = new FileInfo(full).Length;
                 if (!seen.Add(sha)) continue;
-                list.Add(new EffectiveBase { Label = info.label, Kind = BaseKinds.Original, FullPath = full, Size = info.size, Sha256 = sha, Info = info });
+                list.Add(new BuildBase { Label = info.label, Kind = BaseKinds.Original, FullPath = full, Size = info.size, Sha256 = sha, Info = info });
             }
 
             if (!p.includePreviousOutputs) return list;
-            foreach (var o in older.Where(o => o.FullPath != null))
+            // 改変ファイルが古い版と同じでも、画像専用の差分では出力が変わりうるため、ここでは除かない（同じ出力になる場合はB01で止める）。
+            seen.Remove(c.SourceSha256);
+            foreach (var o in c.Older.Where(o => o.FullPath != null))
             {
                 if (!seen.Add(o.Sha256)) continue;
-                list.Add(new EffectiveBase
+                list.Add(new BuildBase
                 {
-                    Label = PatchVersions.Display(o.Info.version),
+                    Label = PatchVersions.Display(o.Version.version),
                     Kind = BaseKinds.PreviousOutput,
                     FullPath = o.FullPath,
                     Size = o.Size,
@@ -312,44 +215,6 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 if (!c.StartsWith("-c-zstd", StringComparison.Ordinal))
                     throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.optionsCompression", c));
             return options;
-        }
-
-        bool TryUseImported(EffectiveBase b, string diffFile, string modifiedSha, string temp)
-        {
-            var info = b.Info;
-            if (info == null || string.IsNullOrEmpty(info.importedDiffPath)) return false;
-            var path = CreatorPaths.Resolve(info.importedDiffPath);
-            if (path == null || !File.Exists(path) || !Sha256Hasher.Equal(Sha256Hasher.ComputeFile(path), info.importedDiffSha256)) return false;
-            File.Copy(path, diffFile, true);
-            try
-            {
-                Verify(b, diffFile, modifiedSha, temp);
-                return true;
-            }
-            catch (FpmException e)
-            {
-                // 改変ファイルが取り込み時から変わった場合など。新しく作り直す。
-                FpmLog.Warn($"imported diff for {b.Label} no longer matches, recreating: {e.Detail}");
-                return false;
-            }
-        }
-
-        /// <summary>試し当て：利用者と同じC#実装で当て、出力が改変ファイルと一致することを確かめる（B01）。</summary>
-        void Verify(EffectiveBase b, string diffFile, string modifiedSha, string temp)
-        {
-            var output = Path.Combine(temp, "verify.bin");
-            try
-            {
-                _engine.ApplyFile(b.FullPath, diffFile, output);
-            }
-            catch (FpmException e)
-            {
-                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, $"{b.Label}: {e.ShortCode} {e.Detail}", e);
-            }
-            var sha = Sha256Hasher.ComputeFile(output);
-            File.Delete(output);
-            if (!Sha256Hasher.Equal(sha, modifiedSha))
-                throw new FpmException(FpmErrorCode.B01BuildVerifyFailed, L.Tr("build.verifyMismatch", b.Label));
         }
 
         static BaseHints Hints(BaseInfo info)
@@ -384,17 +249,37 @@ namespace Syebun.FbxPatchManager.Creator.Building
             return result;
         }
 
-        static PatchManifest BuildManifest(PatchProject p, VersionInfo v, string modified, long size, string sha, List<PatchBase> bases, List<OlderVersion> older)
+        static PatchBase BuildBaseEntry(DiffFile d, string entry) => new PatchBase
         {
+            Label = d.Base.Label,
+            Kind = d.Base.Kind,
+            Size = d.Base.Size,
+            Sha256 = d.Base.Sha256,
+            Diff = new DiffEntry { Path = entry, Size = d.Size, Sha256 = Sha256Hasher.ComputeFile(d.FullPath) },
+            Hints = d.Base.Kind == BaseKinds.Original ? Hints(d.Base.Info) : null,
+        };
+
+        /// <param name="files">パッケージに入れる差分を足す（パッケージ内のパス → ファイル）。</param>
+        static PatchManifest BuildManifest(BuildContext c, DiffSet set, Dictionary<string, string> files)
+        {
+            var p = c.Project;
+            var v = c.Version;
+            var bases = new List<PatchBase>();
+            foreach (var d in set.Diffs)
+            {
+                var entry = $"diffs/{bases.Count:00}_{CreatorPaths.Ascii(d.Base.Label)}{(d.Image ? ".imgdiff" : ".hdiff")}";
+                files[entry] = d.FullPath;
+                bases.Add(BuildBaseEntry(d, entry));
+            }
             var target = new PatchTarget
             {
                 Key = string.IsNullOrWhiteSpace(p.target.key) ? "main" : p.target.key,
                 Type = p.target.type,
                 Output = new OutputInfo
                 {
-                    FileName = string.IsNullOrWhiteSpace(p.target.outputFileName) ? Path.GetFileName(modified) : p.target.outputFileName,
-                    Size = size,
-                    Sha256 = sha,
+                    FileName = string.IsNullOrWhiteSpace(p.target.outputFileName) ? Path.GetFileName(c.Modified) : p.target.outputFileName,
+                    Size = set.OutputSize,
+                    Sha256 = set.OutputSha256,
                 },
                 Bases = bases,
             };
@@ -430,7 +315,7 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 Author = string.IsNullOrWhiteSpace(p.author) ? null : p.author,
                 Url = string.IsNullOrWhiteSpace(p.url) ? null : p.url,
                 ReadmeUrl = WebLink.Normalize(p.readmeUrl),
-                MinToolVersion = string.IsNullOrWhiteSpace(p.minToolVersion) ? ToolInfo.Version : p.minToolVersion,
+                MinToolVersion = RequiredToolVersion(p, set.Diffs.Any(d => d.Image)),
                 ReleaseNotes = string.IsNullOrWhiteSpace(v.notes) ? null : v.notes,
                 RequiredProducts = p.requiredProducts.Where(r => !string.IsNullOrWhiteSpace(r.name)).Select(r => new RequiredProduct
                 {
@@ -441,20 +326,39 @@ namespace Syebun.FbxPatchManager.Creator.Building
                 DefaultMode = string.IsNullOrWhiteSpace(p.defaultMode) ? null : p.defaultMode,
                 DefaultOutputFolder = string.IsNullOrWhiteSpace(p.defaultOutputFolder) ? null : p.defaultOutputFolder,
                 Targets = new List<PatchTarget> { target },
-                History = older
-                    .Select(o => new HistoryEntry { Version = o.Info.version, OutputSize = o.Size, OutputSha256 = o.Sha256 })
+                History = c.Older
+                    .Select(o => new HistoryEntry { Version = o.Version.version, OutputSize = o.Size, OutputSha256 = o.Sha256 })
                     .ToList(),
             };
         }
 
+        /// <summary>
+        /// 適用に要るツールの版。画像専用の差分は古いツールでは読めないので、「新しい版が必要」（E05）と伝わるように引き上げる。
+        /// </summary>
+        static string RequiredToolVersion(PatchProject p, bool image)
+        {
+            var required = string.IsNullOrWhiteSpace(p.minToolVersion) ? ToolInfo.Version : p.minToolVersion;
+            if (!image || !SemVer.TryParse(required, out var set) || !SemVer.TryParse(ToolInfo.ImageDiffVersion, out var first)) return required;
+            // 公開前の版（package.jsonをまだ上げていない）では、いまの版までにする。自分自身で読めなくなるため。
+            if (ToolInfo.IsVersionKnown && SemVer.TryParse(ToolInfo.Version, out var current) && current.CompareTo(first) < 0) first = current;
+            return set.CompareTo(first) >= 0 ? required : first.ToString();
+        }
+
         const string PrefabNameRuleDefault = "{SourcePrefab}_{PatchName}";
 
-        static void Record(VersionInfo v, BuildResult result)
+        /// <summary>ビルドした内容を、パッチプロジェクトの版に記録する。</summary>
+        static void Record(BuildContext c, DiffSet set)
         {
+            var v = c.Version;
             v.builtDate = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz");
-            v.builtOutputSize = result.OutputSize;
-            v.builtOutputSha256 = result.OutputSha256;
-            v.builtDiffs = result.Diffs.Select(d => new DiffSizeInfo { label = d.Label, size = d.Size }).ToList();
+            v.builtOutputSize = set.OutputSize;
+            v.builtOutputSha256 = set.OutputSha256;
+            v.builtSourceSha256 = c.SourceSha256;
+            v.builtImage = set.Recipe;
+            v.builtDiffs = c.Result.Diffs.Select(d => new DiffSizeInfo { label = d.Label, size = d.Size }).ToList();
+            c.Project.lastBuildPath = CreatorPaths.ToStored(c.Result.PackagePath);
+            EditorUtility.SetDirty(c.Project);
+            AssetDatabase.SaveAssetIfDirty(c.Project);
         }
     }
 }

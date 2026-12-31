@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace Syebun.FbxPatchManager.Importing
 {
-    /// <summary>Projectウィンドウで.fbxpatchを選んだときのInspector。</summary>
-    [CustomEditor(typeof(FbxPatchAsset))]
+    /// <summary>Projectウィンドウでパッチ（.fbxpatch・.texpatch）を選んだときのInspector。</summary>
+    [CustomEditor(typeof(FbxPatchAsset), true)]
     public sealed class FbxPatchAssetEditor : UnityEditor.Editor
     {
         Vector2 _readmeScroll;
